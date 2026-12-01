@@ -7,8 +7,18 @@
   const BASE_WIN = { 2: 14, 3: 12, 4: 10, 5: 6, 6: 3 };          // course 1着率 %
   const BASE_PLACE = { 1: 85, 2: 60, 3: 55, 4: 50, 5: 40, 6: 25 }; // course 3連対率 %, used for 2-3着 strength
 
-  // Tuned by tools/backtest.js (see README). venueK: how strongly the venue's in-course win rate moves lane 1.
-  const DEFAULTS = { weight: 60, venueK: 0 };
+  // Tuned by tools/backtest.js on 2026-09〜11 (13,568 races): 重視度 20% and venueK 0.75 gave the most accurate
+  // probabilities. venueK: how strongly the venue's in-course win rate moves lane 1.
+  const DEFAULTS = { weight: 20, venueK: 0.75, points: 6 };
+
+  // 荒れ度 bands by the predicted lane-1 win probability (same cut-offs as the backtest)
+  const BANDS = [
+    { key: "teppan", label: "鉄板", lo: 0.65, t: "good" },
+    { key: "honmei", label: "本命", lo: 0.5, t: "good" },
+    { key: "haran", label: "波乱含み", lo: 0.38, t: "warn" },
+    { key: "are", label: "荒れ", lo: 0, t: "bad" },
+  ];
+  const band = p1 => BANDS.find(b => p1 >= b.lo);
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
@@ -169,16 +179,15 @@
       notes.push({ t: "warn", s: `1号艇が負けるなら${topAtk}号艇の${how}が本線` });
     }
 
-    let verdict;
-    if (p1 >= 0.65) verdict = { t: "good", s: "イン逃げ濃厚" };
-    else if (p1 >= 0.5) verdict = { t: "good", s: "イン逃げ本命" };
-    else if (p1 >= 0.38) verdict = { t: "warn", s: "イン不安・波乱含み" };
-    else verdict = { t: "bad", s: "荒れ模様" };
+    const bd = band(p1);
+    const verdict = { t: bd.t, s: bd.label, key: bd.key };
+    // 穴目: the best combinations that do not have lane 1 winning
+    const ana = tri.filter(x => x.c[0] !== 1);
 
-    return { p1, nige, nigashi, nigNat, local, venueIn, tenjiUsed: tAvg != null, win, tri, exa, notes, verdict, weight };
+    return { p1, nige, nigashi, nigNat, local, venueIn, tenjiUsed: tAvg != null, win, tri, ana, exa, notes, verdict, weight };
   }
 
-  const api = { AVG, BASE_WIN, BASE_PLACE, DEFAULTS, clamp, mean, shrink, val, racerFields, predict };
+  const api = { AVG, BASE_WIN, BASE_PLACE, DEFAULTS, BANDS, band, clamp, mean, shrink, val, racerFields, predict };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KyoteiModel = api;
 })(typeof window !== "undefined" ? window : globalThis);

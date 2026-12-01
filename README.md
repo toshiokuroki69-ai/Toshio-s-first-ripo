@@ -72,6 +72,17 @@
 - 選手名（または登録番号）を入れて候補から選ぶと、その枠の逃がし率・コース別1着率などが入ります
 - データは公式のオープンデータ（競走成績・番組表・ファン手帳）から `kyotei/tools/build_data.py` で作り、`kyotei/data/` に保存します。GitHub Actions（`.github/workflows/kyotei-data.yml`）が毎日 7:23 と 19:23（日本時間）に更新します
 - 空欄は全国平均で補います
-- 逃がし率の「重視度」はスライダーで調整できます（初期値 60%）
+- 逃がし率の「重視度」はスライダーで調整できます（初期値 20%：過去3か月の検証で一番よく当たった値）
+- 「荒れ度」（鉄板・本命・波乱含み・荒れ）ごとに、過去3か月で同じタイプのレースを買っていたらどうなったか（回収率・的中率）を表示します。荒れそうなレースは「穴目（1号艇頭なし）」の買い目にも切り替えられます
 - 予想を保存して結果を入れると、的中率と「逃がし率の高さ別に1号艇が本当に逃げたか」がわかります
-- ファイル：`kyotei/index.html`・`kyotei/app.js`（計算と画面）・`kyotei/app.css`
+- ファイル：`kyotei/index.html`・`kyotei/model.js`（予想の計算）・`kyotei/app.js`（画面）・`kyotei/app.css`
+
+### 検証（バックテスト）のやり方
+
+```sh
+pip install lhafile
+# 検証期間より前のデータだけで選手成績を作り、期間中のレース（出走表・展示タイム・3連単の払戻）を集める
+python3 kyotei/tools/backtest_data.py --start 2026-09-01 --end 2026-11-30 --cache .kyotei-cache --out bt.json
+# 11/1より前で設定を選び、11月で確かめる。--app-json でアプリの「荒れ度」表示用の集計を書き出す
+node kyotei/tools/backtest.js bt.json --split 2026-11-01 --weight 20 --venueK 0.75 --app-json kyotei/data/backtest.json
+```

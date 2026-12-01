@@ -40,7 +40,7 @@
 
   const STORE_DRAFT = "kyotei-draft-v1";
   const STORE_HIST = "kyotei-history-v1";
-  const STORE_PREF = "kyotei-pref-v1";
+  const STORE_PREF = "kyotei-pref-v2"; // v2: defaults re-tuned by the backtest
 
   const $ = (s, el = document) => el.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -51,7 +51,7 @@
   const numBox = n => `<span class="num sm n${n}">${n}</span>`;
   const comboHtml = arr => `<span class="combo">${arr.map(numBox).join('<span class="dash">-</span>')}</span>`;
 
-  let pref = Object.assign({ weight: 60, points: 8 }, load(STORE_PREF, {}));
+  let pref = Object.assign({ weight: M.DEFAULTS.weight, points: M.DEFAULTS.points, mode: "normal" }, load(STORE_PREF, {}));
 
   // ---------------- input form ----------------
   function buildBoats() {
@@ -96,7 +96,7 @@
   }
 
   // ---------------- official data (built by tools/build_data.py) ----------------
-  const DB = { racers: null, local: null, meta: null, programs: {}, nameIndex: new Map() };
+  const DB = { racers: null, local: null, venues: null, bt: null, meta: null, programs: {}, nameIndex: new Map() };
   const normName = s => String(s || "").replace(/[\s　]/g, "");
 
   // Values a racer brings to a given lane (枠なり: lane = course).
@@ -139,6 +139,8 @@
       DB.meta = j;
       fetch("data/local.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null)
         .then(l => { DB.local = l?.racers || null; refreshLocal(); }).catch(() => {});
+      Promise.all(["venues", "backtest"].map(n => fetch(`data/${n}.json`, { cache: "no-cache" }).then(r => (r.ok ? r.json() : null)).catch(() => null)))
+        .then(([v, bt]) => { DB.venues = v?.venues || null; DB.bt = bt; render(); });
       const opts = [];
       for (const [toban, row] of Object.entries(j.racers)) {
         const key = normName(row[0]);
@@ -225,13 +227,43 @@
   // ---------------- model (model.js) ----------------
   const { val, mean, predict } = M;
 
+  // ---------------- 荒れ度 card (backtest results for this kind of race) ----------------
+  function arekdoCard(r, n, ana) {
+    const bt = DB.bt;
+    const b = bt?.bands.find(x => x.key === r.verdict.key);
+    const bandInfo = {
+      teppan: "1号艇がかなり有力。点数を絞るほど成績が安定しやすいタイプ。",
+      honmei: "1号艇が本命だが、2着以下は割れやすい。",
+      haran: "1号艇が負ける可能性も半分以上。2〜3連単の相手選びが大事。",
+      are: "1号艇は苦しい。穴目も選択肢だが、回収率が良くなるとは限らない。",
+    }[r.verdict.key];
+    if (!b) return `<div class="card"><h2>荒れ度：${r.verdict.s}</h2><p class="hint">${bandInfo}</p></div>`;
+    const cell = (b[ana ? "ana" : "normal"] || {})[n];
+    const best = Object.entries(b.normal).sort((x, y) => y[1].roi - x[1].roi)[0];
+    const rows = [1, 3, 6, 10].map(k => `<tr><td>${k}点</td><td>${pct(b.normal[k].roi, 0)}</td><td>${pct(b.ana[k].roi, 0)}</td><td>${pct(b.normal[k].hit, 0)}</td></tr>`).join("");
+    return `<div class="card">
+      <h2>荒れ度：<span class="tag ${r.verdict.t}" style="margin:0">${r.verdict.s}</span></h2>
+      <p class="hint" style="margin-top:0">${bandInfo}</p>
+      <div class="summary">
+        <div class="stat"><div class="lab">過去3か月のこのタイプ</div><div class="val">${b.races.toLocaleString()}R</div>
+          <div class="sub">1号艇1着 実際 ${pct(b.actual1, 0)}</div></div>
+        <div class="stat"><div class="lab">今の買い方（${ana ? "穴目" : "通常"}${n}点）</div><div class="val">${cell ? pct(cell.roi, 0) : "—"}</div>
+          <div class="sub">回収率（的中率 ${cell ? pct(cell.hit, 0) : "—"}）</div></div>
+      </div>
+      <table class="band" style="margin-top:8px"><thead><tr><th>点数</th><th>通常 回収率</th><th>穴目 回収率</th><th>通常 的中率</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="hint">${bt.period}・${bt.races.toLocaleString()}レースの検証（重視度${bt.weight}%・展示タイムあり）。このタイプで回収率が一番高かったのは通常${best[0]}点（${pct(best[1].roi, 0)}）。どの買い方も100%は超えていないので、オッズが「必要オッズ」を上回る買い目に絞るのがおすすめです。</p>
+    </div>`;
+  }
+
   // ---------------- render prediction ----------------
   let last = null;
 
   function render() {
     const race = readForm();
     save(STORE_DRAFT, race);
-    const r = predict(race, pref.weight);
+    const vc = venueCode(race.venue);
+    const venueIn = vc && DB.venues?.[vc] ? DB.venues[vc][2] : null;
+    const r = predict(race, pref.weight, { venueIn });
     last = { race, r };
 
     const nigashiNote = r.nigashi >= 65 ? "高い：イン信頼度UP" : r.nigashi < 50 ? "低い：イン不信" : "標準的";
@@ -241,10 +273,13 @@
         <span class="pct">${pct(p)}</span></div>`).join("");
 
     const n = pref.points;
-    const picks = r.tri.slice(0, n);
+    const ana = pref.mode === "ana";
+    const picks = (ana ? r.ana : r.tri).slice(0, n);
     const cum = picks.reduce((s, x) => s + x.p, 0);
     const rows = picks.map((x, i) => `<tr><td>${comboHtml(x.c)}</td><td>${pct(x.p)}</td><td>${(1 / x.p).toFixed(1)}倍</td></tr>`).join("");
-    const pointBtns = [4, 6, 8, 10, 15, 20].map(k => `<button class="chip${k === n ? " is-on" : ""}" data-points="${k}">${k}点</button>`).join("");
+    const modeBtns = [["normal", "通常"], ["ana", "穴目（1号艇頭なし）"]]
+      .map(([k, l]) => `<button class="chip${k === pref.mode ? " is-on" : ""}" data-mode="${k}">${l}</button>`).join("");
+    const pointBtns = [1, 2, 3, 4, 6, 8, 10, 15, 20].map(k => `<button class="chip${k === n ? " is-on" : ""}" data-points="${k}">${k}点</button>`).join("");
     const exaRows = r.exa.slice(0, 5).map(x => `<tr><td>${comboHtml(x.c)}</td><td>${pct(x.p)}</td><td>${(1 / x.p).toFixed(1)}倍</td></tr>`).join("");
 
     $("#result").innerHTML = `
@@ -256,8 +291,9 @@
           <div class="stat"><div class="lab">本命 3連単</div><div class="val" style="font-size:20px">${comboHtml(r.tri[0].c)}</div>
             <div class="sub">${pct(r.tri[0].p)}</div></div>
         </div>
-        <span class="tag ${r.verdict.t}">${r.verdict.s}</span>
+        <span class="tag ${r.verdict.t}">荒れ度：${r.verdict.s}</span>
       </div>
+      ${arekdoCard(r, n, ana)}
 
       <div class="card">
         <h2>2号艇の逃がし率チェック</h2>
@@ -276,6 +312,7 @@
 
       <div class="card">
         <h2>おすすめ買い目（3連単）</h2>
+        <div class="points">${modeBtns}</div>
         <div class="points">${pointBtns}</div>
         <table class="picks"><thead><tr><th>買い目</th><th>確率</th><th>必要オッズ</th></tr></thead>
           <tbody>${rows}<tr class="total-row"><td>${n}点 合計</td><td>${pct(cum)}</td><td>${(n / cum).toFixed(1)}倍</td></tr></tbody></table>
@@ -347,7 +384,7 @@
       date: `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
       label: [race.venue, race.raceNo ? race.raceNo + "R" : ""].filter(Boolean).join(" ") || "レース",
       p1: r.p1, nigashi: r.nigashi, weight: r.weight,
-      buys: r.tri.slice(0, pref.points).map(x => x.c.join("-")),
+      buys: (pref.mode === "ana" ? r.ana : r.tri).slice(0, pref.points).map(x => x.c.join("-")),
       result: null,
     });
     save(STORE_HIST, hist.slice(0, 300));
@@ -394,6 +431,14 @@
     $("#tab-predict").addEventListener("click", e => {
       const pt = e.target.closest("[data-points]");
       if (pt) { pref.points = +pt.dataset.points; save(STORE_PREF, pref); render(); }
+      const md = e.target.closest("[data-mode]");
+      if (md) { pref.mode = md.dataset.mode; save(STORE_PREF, pref); render(); }
+      if (e.target.id === "btnWeightReset") {
+        pref.weight = M.DEFAULTS.weight;
+        $("#weight").value = pref.weight;
+        $("#weightVal").textContent = pref.weight + "%";
+        save(STORE_PREF, pref); render();
+      }
       if (e.target.id === "btnSave") saveCurrent();
       if (e.target.id === "btnSample") { fillForm(SAMPLE); render(); }
       if (e.target.id === "btnClear") { fillForm(null); render(); }

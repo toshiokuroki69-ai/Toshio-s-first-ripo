@@ -16,7 +16,7 @@ const data = JSON.parse(fs.readFileSync(args[0], "utf8"));
 const SPLIT = opt("--split", "2026-11-01");
 const POINTS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20];
 const WEIGHTS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-const VENUE_K = [0, 0.5, 1];
+const VENUE_K = [0, 0.5, 0.75, 1];
 const MAXP = Math.max(...POINTS);
 
 // ---- build the app's form values for each race (same as loading the race in the app) ----
@@ -53,6 +53,21 @@ function roi(ev, n) {
 const fmt = x => (x * 100).toFixed(1) + "%";
 const out = { period: `${data.start}〜${data.end}`, split: SPLIT, nTrain: train.length, nTest: test.length };
 
+// ---- 0) probability accuracy per weight/venueK (more stable than ROI for choosing the weight) ----
+out.accuracy = [];
+for (const vk of VENUE_K) for (const w of WEIGHTS) {
+  const acc = set => {
+    let ll = 0, br = 0;
+    for (const r of set) {
+      const p = M.predict(r.form, w, { venueIn: data.venues[r.venue], venueK: vk });
+      ll += Math.log(p.tri.find(x => x.c.join("-") === r.tri).p);
+      br += (p.p1 - (r.tri[0] === "1" ? 1 : 0)) ** 2;
+    }
+    return { logLik: ll / set.length, brier: br / set.length };
+  };
+  out.accuracy.push({ weight: w, venueK: vk, train: acc(train), test: acc(test) });
+}
+
 // ---- 1) grid: weight × venueK × points ----
 const grid = [];
 for (const vk of VENUE_K) for (const w of WEIGHTS) {
@@ -85,7 +100,10 @@ for (const vk of VENUE_K) for (const w of WEIGHTS) {
   combos.push({ weight: w, venueK: vk, avg: M.mean(cells.map(c => c.train.roi)) });
 }
 combos.sort((a, b) => b.avg - a.avg);
-const chosen = combos[0];
+// --weight / --venueK fix the setting (e.g. the one chosen by probability accuracy instead of ROI)
+const chosen = opt("--weight") != null
+  ? { weight: +opt("--weight"), venueK: +opt("--venueK", "0"), avg: null }
+  : combos[0];
 out.chosen = chosen;
 out.chosenTable = pointsTable(chosen.weight, chosen.venueK, "選んだ設定");
 
@@ -164,6 +182,27 @@ for (const e of evTest) (byVenue[e.venue] ||= []).push(e);
 out.venues = Object.entries(byVenue).map(([v, ev]) => ({ venue: v, in: data.venues[v], ...roi(ev, bestN) })).sort((a, b) => a.venue.localeCompare(b.venue));
 console.log(`\n== 場別（確認用・${bestN}点）`);
 for (const v of out.venues) console.log(`${v.venue} イン${v.in}% ${v.races}R 回収率${fmt(v.roi)}`);
+
+// ---- 6) summary for the app (all 3 months, chosen setting): per 荒れ度 band and points ----
+const appOut = opt("--app-json");
+if (appOut) {
+  const evAll = [...evTrain, ...evTest], evAllAna = [...evTrainAna, ...evTestAna];
+  const summary = {
+    period: out.period, races: evAll.length, weight: chosen.weight, venueK: chosen.venueK,
+    overall: Object.fromEntries(POINTS.map(n => [n, +roi(evAll, n).roi.toFixed(3)])),
+    bands: BANDS.map(b => {
+      const idx = evAll.map((e, i) => (e.p1 >= b.lo && e.p1 < b.hi ? i : -1)).filter(i => i >= 0);
+      const ev = idx.map(i => evAll[i]), evA = idx.map(i => evAllAna[i]);
+      return {
+        key: b.key, label: b.label, lo: b.lo, races: ev.length,
+        actual1: +(ev.filter(e => e.tri[0] === "1").length / ev.length).toFixed(3),
+        normal: Object.fromEntries(POINTS.map(n => [n, { roi: +roi(ev, n).roi.toFixed(3), hit: +roi(ev, n).hitRate.toFixed(3) }])),
+        ana: Object.fromEntries(POINTS.map(n => [n, { roi: +roi(evA, n).roi.toFixed(3), hit: +roi(evA, n).hitRate.toFixed(3) }])),
+      };
+    }),
+  };
+  fs.writeFileSync(appOut, JSON.stringify(summary));
+}
 
 const jsonOut = opt("--json");
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(out));
