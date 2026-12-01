@@ -54,7 +54,7 @@ def fetch(url, retries=3):
                 return None
             if i == retries - 1:
                 raise
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, OSError):  # includes timeouts and connection resets
             if i == retries - 1:
                 raise
         time.sleep(2 * (i + 1))
@@ -77,7 +77,11 @@ def get_day_file(kind, day, cache):
             data = f.read()
     else:
         url = f"https://www1.mbrace.or.jp/od2/{kind}/{day:%Y%m}/{kind.lower()}{ymd}.lzh"
-        data = fetch(url)
+        try:
+            data = fetch(url, retries=4)
+        except OSError as e:  # skip a day that keeps failing rather than abort the whole build
+            print(f"skip {url}: {e}", file=sys.stderr)
+            return None
         time.sleep(0.3)
         if data is None or b"-lh" not in data[:16]:
             return None
