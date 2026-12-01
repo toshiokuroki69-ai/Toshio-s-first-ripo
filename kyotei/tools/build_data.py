@@ -177,12 +177,11 @@ class Agg:
 
 
 # ---------------------------------------------------------------- ファン手帳
-def latest_fan_url():
+def fan_urls():
+    """Fan handbook archives, newest first (the newest listed one may not be published yet)."""
     html = fetch("https://www.boatrace.jp/owpc/pc/extra/data/download.html").decode("utf-8", "replace")
-    names = sorted(set(re.findall(r"/static_extra/pc_static/download/data/kibetsu/fan(\d{4})\.lzh", html)))
-    if not names:
-        return None
-    return f"https://www.boatrace.jp/static_extra/pc_static/download/data/kibetsu/fan{names[-1]}.lzh"
+    names = sorted(set(re.findall(r"/static_extra/pc_static/download/data/kibetsu/fan(\d{4})\.lzh", html)), reverse=True)
+    return [f"https://www.boatrace.jp/static_extra/pc_static/download/data/kibetsu/fan{n}.lzh" for n in names]
 
 
 def parse_fan(raw):
@@ -288,13 +287,13 @@ def main():
 
     # 2) fan handbook → official 勝率 / 平均ST / 級
     fan = {}
-    fan_url = latest_fan_url()
     fan_period = ""
-    if fan_url:
+    for fan_url in fan_urls()[:3]:
         data = fetch(fan_url)
-        if data:
+        if data and b"-lh" in data[:16]:
             fan = parse_fan(lzh_text(data))
             fan_period = re.search(r"fan(\d{4})", fan_url).group(1)
+            break
 
     racers = {}
     for toban in set(agg.r) | set(fan):
