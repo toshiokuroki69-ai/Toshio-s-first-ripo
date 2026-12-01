@@ -9,6 +9,7 @@ Sources (published by BOAT RACE / mbrace):
 Outputs (under kyotei/data/):
   racers.json               per-racer stats: 逃がし率, 2コース差し/まくり, コース別1着率, 勝率, 平均ST
   local.json                per-racer, per-venue (当地) 逃がし率 and 1コース1着率
+  venues.json               per-venue 1コース1着率 (how strong the inside is at each venue)
   programs/YYYYMMDD.json    出走表 for one day (all venues)
   programs/index.json       list of available program dates
 
@@ -145,6 +146,7 @@ def parse_results(raw):
 class Agg:
     def __init__(self):
         self.r = {}
+        self.venue = {}  # venue code → [1コース走数, 1コース1着数] (national window)
 
     def get(self, toban, name):
         a = self.r.get(toban)
@@ -159,6 +161,10 @@ class Agg:
         ents = race["entries"]
         winner = next((e for e in ents if e["rank"] == 1), None)
         c1 = next((e for e in ents if e["course"] == 1), None)
+        if national and winner is not None and c1 is not None and race["venue"]:
+            v = self.venue.setdefault(race["venue"], [0, 0])
+            v[0] += 1
+            v[1] += c1["rank"] == 1
         for e in ents:
             a = self.get(e["toban"], e["name"])
             c = e["course"]
@@ -339,6 +345,10 @@ def main():
         "fields": ["name", "kyu", "wr", "st", "c2_n", "nigashi", "c2_sashi", "c2_makuri",
                    "c1_n", "c1_w", "c2_n_all", "c2_w", "c3_n", "c3_w", "c4_n", "c4_w", "c5_n", "c5_w", "c6_n", "c6_w"],
         "racers": racers,
+    })
+    write_json(os.path.join(OUT, "venues.json"), {
+        "fields": ["c1_n", "c1_w", "in_pct"],
+        "venues": {k: [n, w, round(w / n * 100, 1)] for k, (n, w) in sorted(agg.venue.items()) if n},
     })
     write_json(os.path.join(OUT, "local.json"), {
         "fields": ["c2_n", "nigashi", "c1_n", "c1_w"],
