@@ -52,37 +52,25 @@
   const numBox = n => `<span class="num sm n${n}">${n}</span>`;
   const comboHtml = arr => `<span class="combo">${arr.map(numBox).join('<span class="dash">-</span>')}</span>`;
 
-  let pref = Object.assign({ weight: M.DEFAULTS.weight, points: M.DEFAULTS.points, mode: "normal", evTh: 1.2 }, load(STORE_PREF, {}));
+  let pref = Object.assign({ weight: M.DEFAULTS.weight, points: M.DEFAULTS.points, mode: "normal" }, load(STORE_PREF, {}));
+  if (pref.mode === "value") pref.mode = "normal";
 
-  // ---------------- 3連単 odds (imported from the official odds page by the bookmarklet) ----------------
-  // The official page lists the 120 odds row by row: column = 1着 (1..6), row r = r-th (2着, 3着) pair in ascending order.
-  const ODDS_ORDER = (() => {
-    const pairs = {};
-    for (let f = 1; f <= 6; f++) {
-      pairs[f] = [];
-      for (let s = 1; s <= 6; s++) for (let t = 1; t <= 6; t++) if (s !== f && t !== f && t !== s) pairs[f].push(`${f}-${s}-${t}`);
-    }
-    const order = [];
-    for (let r = 0; r < 20; r++) for (let f = 1; f <= 6; f++) order.push(pairs[f][r]);
-    return order;
-  })();
-  let odds = load(STORE_ODDS, null); // { jcd, rno, hd, at, v: { "1-2-3": 7.4, ... } }
+  // ---------------- 3連単 odds typed in by the user (only for the shown picks) ----------------
+  const BUY_EV = 1.2; // 「買い」when probability × odds is at least this (= odds ≥ 必要オッズ × 1.2)
+  let odds = load(STORE_ODDS, null); // { jcd, rno, hd, v: { "1-2-3": 7.4, ... } }
 
-  function parseOddsHash(hash) {
-    const m = String(hash).match(/^#odds=(\d{2}),(\d{1,2}),(\d{8}),([\d._]+)(?:,(\d+))?$/);
-    if (!m) return null;
-    const vals = m[4].split("_").map(Number);
-    if (vals.length !== 120) return null;
-    const v = {};
-    ODDS_ORDER.forEach((c, i) => { v[c] = vals[i] || 0; });
-    return { jcd: m[1], rno: +m[2], hd: m[3], at: +m[5] || Date.now(), v };
-  }
   // odds that belong to the race currently in the form
   function currentOdds(race) {
     if (!odds) return null;
     return venueCode(race.venue) === odds.jcd && race.raceNo === odds.rno ? odds : null;
   }
-  const hhmm = t => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  function setOdd(combo, value) {
+    const race = readForm();
+    if (!currentOdds(race)) odds = { jcd: venueCode(race.venue), rno: race.raceNo, hd: $("#selDate")?.value || todayStr(), v: {} };
+    if (value > 0) odds.v[combo] = value; else delete odds.v[combo];
+    save(STORE_ODDS, odds);
+  }
+  const judge = (p, o) => (!o ? "" : p * o >= BUY_EV ? "買い" : "見送り");
 
   // ---------------- input form ----------------
   function buildBoats() {
@@ -308,26 +296,16 @@
     const ana = pref.mode === "ana";
     const od = currentOdds(race);
     const oddsOf = x => od?.v[x.c.join("-")] || 0;
-    const ev = x => oddsOf(x) * x.p;
-    const picks = pickList(r, od).slice(0, n);
+    const picks = (ana ? r.ana : r.tri).slice(0, n);
     const cum = picks.reduce((s, x) => s + x.p, 0);
-    const evCell = x => {
-      if (!od) return "";
-      const e = ev(x);
-      return `<td>${oddsOf(x) ? oddsOf(x).toFixed(1) : "—"}</td><td class="${e >= pref.evTh ? "ev-good" : e < 0.8 ? "ev-bad" : ""}">${e ? e.toFixed(2) : "—"}</td>`;
-    };
-    const rows = picks.map(x => `<tr><td>${comboHtml(x.c)}</td><td>${pct(x.p)}</td><td>${(1 / x.p).toFixed(1)}倍</td>${evCell(x)}</tr>`).join("");
-    const modeBtns = [["normal", "通常"], ["ana", "穴目（1号艇頭なし）"], ["value", "期待値"]]
+    const rows = picks.map(x => {
+      const c = x.c.join("-"), o = oddsOf(x), j = judge(x.p, o);
+      return `<tr><td>${comboHtml(x.c)}</td><td>${(1 / x.p).toFixed(1)}倍</td>
+        <td><input class="odds-in" type="number" inputmode="decimal" step="any" data-combo="${c}" data-p="${x.p}" value="${o || ""}" placeholder="—" aria-label="${c} のオッズ"></td>
+        <td class="judge ${j === "買い" ? "ev-good" : "ev-bad"}">${j}</td></tr>`;
+    }).join("");
+    const modeBtns = [["normal", "通常"], ["ana", "穴目（1号艇が1着以外）"]]
       .map(([k, l]) => `<button class="chip${k === pref.mode ? " is-on" : ""}" data-mode="${k}">${l}</button>`).join("");
-    const evBtns = pref.mode === "value"
-      ? `<div class="points"><span class="hint" style="margin:0;align-self:center">期待値</span>${[1.0, 1.2, 1.5].map(k => `<button class="chip${k === pref.evTh ? " is-on" : ""}" data-evth="${k}">${k.toFixed(1)}以上</button>`).join("")}</div>`
-      : "";
-    const oddsHead = od ? "<th>オッズ</th><th>期待値</th>" : "";
-    const oddsNote = od
-      ? `オッズ：${od.hd.slice(4, 6)}/${od.hd.slice(6)} ${hhmm(od.at)} 時点（締切までに変わります）。期待値＝確率×オッズ、1.0を超えると理屈の上ではプラス。`
-      : "公式のオッズを取り込むと、オッズと期待値が表示されます（展示タイムの下の「オッズ」から）。";
-    const valueEmpty = pref.mode === "value" && !picks.length
-      ? `<p class="hint">${od ? `期待値${pref.evTh.toFixed(1)}以上の買い目はありません（見送り候補）。` : "「期待値」はオッズを取り込むと使えます。"}</p>` : "";
     const pointBtns = [1, 2, 3, 4, 6, 8, 10, 15, 20].map(k => `<button class="chip${k === n ? " is-on" : ""}" data-points="${k}">${k}点</button>`).join("");
     const exaRows = r.exa.slice(0, 5).map(x => `<tr><td>${comboHtml(x.c)}</td><td>${pct(x.p)}</td><td>${(1 / x.p).toFixed(1)}倍</td></tr>`).join("");
 
@@ -362,13 +340,12 @@
       <div class="card">
         <h2>おすすめ買い目（3連単）</h2>
         <div class="points">${modeBtns}</div>
-        ${evBtns}
         <div class="points">${pointBtns}</div>
-        ${valueEmpty}
-        ${picks.length ? `<table class="picks"><thead><tr><th>買い目</th><th>確率</th><th>必要オッズ</th>${oddsHead}</tr></thead>
-          <tbody>${rows}<tr class="total-row"><td>${picks.length}点 合計</td><td>${pct(cum)}</td><td>${(picks.length / cum).toFixed(1)}倍</td>${od ? "<td></td><td></td>" : ""}</tr></tbody></table>` : ""}
-        <p class="hint">必要オッズ：これより高いオッズなら期待値プラスの目安。${pref.mode === "value" ? `「期待値」は期待値${pref.evTh.toFixed(1)}以上（確率0.5%以上）の買い目を確率の高い順に最大${n}点。` : ""}</p>
-        <p class="hint">${oddsNote}</p>
+        <table class="picks"><thead><tr><th>買い目</th><th>必要オッズ</th><th>オッズ</th><th>判定</th></tr></thead>
+          <tbody>${rows}</tbody></table>
+        <p class="hint">${picks.length}点のどれかが当たる確率は合わせて ${pct(cum, 0)} です。</p>
+        <p class="hint"><b>使い方：</b>公式サイトでオッズを見て、「オッズ」の欄に入れてください。オッズが必要オッズの1.2倍以上なら「買い」、それより低ければ「見送り」と出ます。</p>
+        ${od && Object.keys(od.v).length ? '<button class="chip" id="btnOddsClear" type="button">入れたオッズを全部消す</button>' : ""}
       </div>
 
       <div class="card">
@@ -379,17 +356,7 @@
       <button id="btnSave" class="primary">この予想を履歴に保存</button>`;
   }
 
-  // the buy list for the current mode
-  function pickList(r, od) {
-    if (pref.mode === "ana") return r.ana;
-    if (pref.mode === "value") {
-      if (!od) return [];
-      return r.tri.filter(x => x.p >= 0.005 && (od.v[x.c.join("-")] || 0) * x.p >= pref.evTh);
-    }
-    return r.tri;
-  }
-
-  // odds card under the exhibition times: link to the official page + import status
+  // odds card: link to the official odds page for the race in the form
   function renderOddsCard() {
     const race = readForm();
     const vc = venueCode(race.venue), rno = race.raceNo;
@@ -397,10 +364,6 @@
     const a = $("#oddsLink");
     a.hidden = !(vc && rno >= 1 && rno <= 12);
     if (!a.hidden) a.href = `https://www.boatrace.jp/owpc/pc/race/odds3t?rno=${rno}&jcd=${vc}&hd=${hd}`;
-    const od = currentOdds(race);
-    $("#oddsStatus").innerHTML = od
-      ? `<span class="hit">取り込み済み</span> ${VENUES[+od.jcd - 1]} ${od.rno}R・${hhmm(od.at)} 時点 <button class="chip" id="btnOddsClear" type="button">消す</button>`
-      : odds ? `取り込んだオッズ（${VENUES[+odds.jcd - 1]} ${odds.rno}R）はこのレースのものではありません` : "まだ取り込んでいません";
   }
 
   // ---------------- history ----------------
@@ -424,7 +387,7 @@
       const g = withOdds.filter(h => (h.mode || "normal") === m);
       const c = g.reduce((s, h) => s + h.buys.length * 100, 0);
       const r = g.reduce((s, h) => s + (h.odds[h.result.join("-")] || 0) * 100, 0);
-      return `<tr><td>${{ normal: "通常", ana: "穴目", value: "期待値" }[m]}</td><td>${g.length}</td><td>${c ? pct(r / c, 0) : "—"}</td></tr>`;
+      return `<tr><td>${{ normal: "通常", ana: "穴目", value: "「買い」だけ" }[m]}</td><td>${g.length}</td><td>${c ? pct(r / c, 0) : "—"}</td></tr>`;
     }).join("");
 
     const bands = ["高（65%〜）", "中（50〜65%）", "低（〜50%）"].map(name => {
@@ -477,13 +440,23 @@
       date: `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
       label: [race.venue, race.raceNo ? race.raceNo + "R" : ""].filter(Boolean).join(" ") || "レース",
       p1: r.p1, nigashi: r.nigashi, weight: r.weight,
-      buys: pickList(r, currentOdds(race)).slice(0, pref.points).map(x => x.c.join("-")),
+      buys: [],
       mode: pref.mode,
       result: null,
     });
     const od = currentOdds(race);
-    if (od) hist[0].odds = Object.fromEntries(hist[0].buys.map(c => [c, od.v[c] || 0]));
-    if (!hist[0].buys.length) { alert("買い目がないので保存できません"); hist.shift(); return; }
+    const shown = (pref.mode === "ana" ? r.ana : r.tri).slice(0, pref.points);
+    const entered = od ? shown.filter(x => od.v[x.c.join("-")]) : [];
+    if (entered.length === shown.length && shown.length) {
+      // odds entered for every pick: keep only the ones judged 「買い」
+      const buy = shown.filter(x => judge(x.p, od.v[x.c.join("-")]) === "買い");
+      hist[0].buys = buy.map(x => x.c.join("-"));
+      hist[0].mode = "value";
+      hist[0].odds = Object.fromEntries(buy.map(x => [x.c.join("-"), od.v[x.c.join("-")]]));
+    } else {
+      hist[0].buys = shown.map(x => x.c.join("-"));
+    }
+    if (!hist[0].buys.length) { alert("「買い」の買い目がないので保存しませんでした（見送り）"); hist.shift(); return; }
     save(STORE_HIST, hist.slice(0, 300));
     const btn = $("#btnSave");
     btn.textContent = "保存しました（履歴タブで結果を入力）";
@@ -508,6 +481,20 @@
     $("#selVenue").addEventListener("change", onVenue);
     $("#selRace").addEventListener("change", onRace);
 
+    // odds boxes: update the judgement in place (re-rendering would close the keyboard)
+    $("#result").addEventListener("input", e => {
+      const inp = e.target.closest(".odds-in");
+      if (!inp) return;
+      e.stopPropagation();
+      const v = parseFloat(inp.value);
+      setOdd(inp.dataset.combo, Number.isFinite(v) ? v : 0);
+      const j = judge(+inp.dataset.p, Number.isFinite(v) ? v : 0);
+      const cell = inp.closest("tr").querySelector(".judge");
+      cell.textContent = j;
+      cell.className = `judge ${j === "買い" ? "ev-good" : "ev-bad"}`;
+    });
+    $("#result").addEventListener("change", e => { if (e.target.closest(".odds-in")) render(); });
+
     $("#tab-predict").addEventListener("input", e => {
       if (e.target.dataset.k === "name" && DB.racers) {
         const toban = lookupName(e.target.value);
@@ -529,10 +516,7 @@
     $("#tab-predict").addEventListener("click", e => {
       const pt = e.target.closest("[data-points]");
       if (pt) { pref.points = +pt.dataset.points; save(STORE_PREF, pref); render(); }
-      const th = e.target.closest("[data-evth]");
-      if (th) { pref.evTh = +th.dataset.evth; save(STORE_PREF, pref); render(); }
-      if (e.target.id === "btnOddsClear") { odds = null; save(STORE_ODDS, null); renderOddsCard(); render(); }
-      if (e.target.id === "btnCopyBm") copyBookmarklet();
+      if (e.target.id === "btnOddsClear") { odds = null; save(STORE_ODDS, null); render(); }
       const md = e.target.closest("[data-mode]");
       if (md) { pref.mode = md.dataset.mode; save(STORE_PREF, pref); render(); }
       if (e.target.id === "btnWeightReset") {
@@ -563,64 +547,10 @@
       renderHistory();
     });
 
-    $("#bmCode").value = bookmarkletCode();
-    $("#tab-help").addEventListener("click", e => { if (e.target.id === "btnCopyBm") copyBookmarklet(); });
     render();
     renderOddsCard();
-    loadData().then(importOddsFromHash);
+    loadData();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-  }
-
-  // ---------------- bookmarklet ----------------
-  const bookmarkletCode = () => window.KyoteiBookmarklet.bookmarkletCode();
-  function copyBookmarklet() {
-    const t = $("#bmCode");
-    t.select();
-    (navigator.clipboard?.writeText(t.value) ?? Promise.reject()).then(
-      () => { $("#btnCopyBm").textContent = "コピーしました"; },
-      () => { document.execCommand?.("copy"); $("#btnCopyBm").textContent = "コピーしました"; });
-  }
-
-  function showBanner(text) {
-    const el = document.createElement("div");
-    el.className = "card banner";
-    el.textContent = text;
-    $("#tab-predict").prepend(el);
-    window.scrollTo(0, 0);
-    setTimeout(() => el.remove(), 15000);
-  }
-
-  // #odds=... from the bookmarklet: store it and open that race if it is not the one in the form
-  async function importOddsFromHash() {
-    const o = parseOddsHash(location.hash);
-    if (!o) return;
-    history.replaceState(null, "", location.pathname + location.search);
-    if (o.jcd === "99") { // from practice.html in the setup guide
-      showBanner("🎉 練習成功！ 設定はできています。本番は「公式の3連単オッズを開く」→ 本のマーク →「オッズ取込」です。");
-      return;
-    }
-    odds = o;
-    save(STORE_ODDS, odds);
-    const race = readForm();
-    if (!currentOdds(race)) {
-      try {
-        const sd = $("#selDate");
-        if ([...sd.options].some(x => x.value === o.hd)) {
-          sd.value = o.hd;
-          await onDate();
-          $("#selVenue").value = o.jcd;
-          onVenue();
-          $("#selRace").value = String(o.rno);
-          onRace();
-        } else {
-          $("#venue").value = VENUES[+o.jcd - 1];
-          $("#raceNo").value = o.rno;
-        }
-      } catch { /* program not available: fall back to just the venue/R fields */ }
-    }
-    renderOddsCard();
-    render();
-    $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   init();
