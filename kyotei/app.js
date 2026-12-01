@@ -572,14 +572,7 @@
   }
 
   // ---------------- bookmarklet ----------------
-  function bookmarkletCode() {
-    const app = location.origin + location.pathname;
-    return "javascript:(function(){var e=document.querySelectorAll('td.oddsPoint');" +
-      "if(e.length!==120){alert('ボートレース公式（PC版）の3連単オッズのページで使ってください');return}" +
-      "var v=[].map.call(e,function(x){return x.textContent.replace(/[^0-9.]/g,'')||'0'}).join('_');" +
-      "var q=new URLSearchParams(location.search);" +
-      `location.href='${app}#odds='+[q.get('jcd'),q.get('rno'),q.get('hd'),v,Date.now()].join(',')})();`;
-  }
+  const bookmarkletCode = () => window.KyoteiBookmarklet.bookmarkletCode();
   function copyBookmarklet() {
     const t = $("#bmCode");
     t.select();
@@ -588,11 +581,24 @@
       () => { document.execCommand?.("copy"); $("#btnCopyBm").textContent = "コピーしました"; });
   }
 
+  function showBanner(text) {
+    const el = document.createElement("div");
+    el.className = "card banner";
+    el.textContent = text;
+    $("#tab-predict").prepend(el);
+    window.scrollTo(0, 0);
+    setTimeout(() => el.remove(), 15000);
+  }
+
   // #odds=... from the bookmarklet: store it and open that race if it is not the one in the form
   async function importOddsFromHash() {
     const o = parseOddsHash(location.hash);
     if (!o) return;
     history.replaceState(null, "", location.pathname + location.search);
+    if (o.jcd === "99") { // from practice.html in the setup guide
+      showBanner("🎉 練習成功！ 設定はできています。本番は「公式の3連単オッズを開く」→ 本のマーク →「オッズ取込」です。");
+      return;
+    }
     odds = o;
     save(STORE_ODDS, odds);
     const race = readForm();

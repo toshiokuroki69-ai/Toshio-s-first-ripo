@@ -195,3 +195,5 @@ select:disabled { opacity: .5; }
 .ev-bad { color: var(--dim); }
 .bm-code { width: 100%; font: 12px/1.4 ui-monospace, Menlo, monospace; padding: 8px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--bg); color: var(--fg); resize: none; margin: 6px 0; }
+
+.banner { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; line-height: 1.6; }
