@@ -343,8 +343,8 @@
     exa.sort((a, b) => b.p - a.p);
 
     // 4) commentary
-    if (nigashi >= 65) notes.push({ t: "good", s: `2号艇は逃がし率${nigashi}%と高く、1号艇を逃がしやすい` });
-    else if (nigashi < 50) notes.push({ t: "bad", s: `2号艇は逃がし率${nigashi}%と低く、1号艇をつぶしにくるタイプ` });
+    if (nigashi >= 65) notes.push({ t: "good", s: `2号艇は逃がし率${nigashi.toFixed(1)}%と高く、1号艇を逃がしやすい` });
+    else if (nigashi < 50) notes.push({ t: "bad", s: `2号艇は逃がし率${nigashi.toFixed(1)}%と低く、1号艇をつぶしにくるタイプ` });
     if (!Number.isFinite(b2.nigashi)) notes.push({ t: "warn", s: "2号艇の逃がし率が未入力（平均55%で計算）" });
     if (local != null && local - nigNat >= 8) notes.push({ t: "good", s: `当地では逃がし率${local}%と全国（${nigNat}%）より高い` });
     if (local != null && nigNat - local >= 8) notes.push({ t: "bad", s: `当地では逃がし率${local}%と全国（${nigNat}%）より低い` });
