@@ -172,3 +172,13 @@ table.band { width: 100%; border-collapse: collapse; font-size: 13px; font-varia
 .comment li.good::marker { color: var(--good); }
 .comment li.warn::marker { color: var(--warn); }
 .comment li.bad::marker { color: var(--bad); }
+
+.loader h2 { margin-bottom: 8px; }
+.loader-row { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 6px; }
+select {
+  width: 100%; min-width: 0; padding: 8px; border-radius: 8px; font-size: 16px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+}
+select:disabled { opacity: .5; }
+.boat-note { font-size: 12px; color: var(--dim); padding: 6px 12px 0; }
+.boat-note:empty { display: none; }

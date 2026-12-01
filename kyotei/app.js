@@ -56,7 +56,8 @@
         </label>`).join("");
       return `<div class="card boat${c === 2 ? " focus" : ""}">
         <div class="boat-head"><span class="num n${c}">${c}</span>
-          <input type="text" data-c="${c}" data-k="name" placeholder="選手名（任意）"></div>
+          <input type="text" data-c="${c}" data-k="name" list="racerList" autocomplete="off" placeholder="選手名か登録番号で検索"></div>
+        <div class="boat-note" data-note="${c}"></div>
         <div class="fields">${fields}</div></div>`;
     }).join("");
   }
@@ -69,6 +70,7 @@
       const v = parseFloat(inp.value);
       if (Number.isFinite(v)) b[k] = v;
     });
+    document.querySelectorAll("[data-note]").forEach(el => { boats[+el.dataset.note - 1].note = el.textContent; });
     return { venue: $("#venue").value.trim(), raceNo: parseInt($("#raceNo").value, 10) || null, boats };
   }
 
@@ -79,6 +81,144 @@
       const v = d?.boats?.[+inp.dataset.c - 1]?.[inp.dataset.k];
       inp.value = v ?? "";
     });
+    document.querySelectorAll("[data-note]").forEach(el => {
+      el.textContent = d?.boats?.[+el.dataset.note - 1]?.note ?? "";
+    });
+  }
+
+  // ---------------- official data (built by tools/build_data.py) ----------------
+  const DB = { racers: null, meta: null, programs: {}, nameIndex: new Map() };
+  const PRIOR_N = 5; // shrink small samples toward the national average by this many virtual races
+  const shrink = (wins, n, avgPct) => +(((wins + avgPct / 100 * PRIOR_N) / (n + PRIOR_N)) * 100).toFixed(1);
+  const normName = s => String(s || "").replace(/[\s　]/g, "");
+
+  function racerRow(toban) {
+    const row = DB.racers?.[toban];
+    if (!row) return null;
+    const [name, kyu, wr, st, c2n, nig, sashi, makuri, ...cw] = row;
+    const course = c => ({ n: cw[(c - 1) * 2], w: cw[(c - 1) * 2 + 1] });
+    return { toban, name, kyu, wr, st, c2n, nig, sashi, makuri, course };
+  }
+
+  // Values a racer brings to a given lane (枠なり: lane = course).
+  function racerFields(toban, lane) {
+    const r = racerRow(toban);
+    if (!r) return null;
+    const f = { name: r.name, note: "" };
+    if (r.wr) f.wr = r.wr;
+    if (r.st) f.st = r.st;
+    const pctTxt = (w, n) => (n ? `${(w / n * 100).toFixed(1)}%` : "—");
+    let n;
+    if (lane === 1) {
+      let w;
+      ({ n, w } = r.course(1));
+      if (n) f.nige = shrink(w, n, AVG.nige);
+      f.note = `${r.kyu || ""} 1コース${n}走 1着${w}回（${pctTxt(w, n)}）`;
+    } else if (lane === 2) {
+      n = r.c2n;
+      if (r.c2n) {
+        f.nigashi = shrink(r.nig, r.c2n, AVG.nigashi);
+        f.sashi = shrink(r.sashi, r.c2n, 9);
+        f.makuri = shrink(r.makuri, r.c2n, 4);
+      }
+      f.note = `${r.kyu || ""} 2コース${r.c2n}走：逃がし${r.nig}回（${pctTxt(r.nig, r.c2n)}）差し${r.sashi}・まくり${r.makuri}`;
+    } else {
+      let w;
+      ({ n, w } = r.course(lane));
+      if (n) f.cwin = shrink(w, n, BASE_WIN[lane]);
+      f.note = `${r.kyu || ""} ${lane}コース${n}走 1着${w}回（${pctTxt(w, n)}）`;
+    }
+    if (n < 20) f.note += " ※走数少なめ・平均寄りに補正";
+    return f;
+  }
+
+  function setBoat(lane, f, keep = {}) {
+    const keys = ["name", "wr", "st", "motor", "nige", "nigashi", "sashi", "makuri", "cwin"];
+    keys.forEach(k => {
+      const inp = $(`#boats input[data-c="${lane}"][data-k="${k}"]`);
+      if (!inp) return;
+      const v = k in keep ? keep[k] : f[k];
+      if (k === "motor" && !(k in keep)) return; // motor comes from the program only
+      inp.value = v ?? "";
+    });
+    $(`[data-note="${lane}"]`).textContent = f.note || "";
+  }
+
+  function lookupName(value) {
+    const v = String(value).trim();
+    const m = v.match(/(\d{4})/);
+    if (m && DB.racers?.[m[1]]) return m[1];
+    const hits = DB.nameIndex.get(normName(v));
+    return hits && hits.length === 1 ? hits[0] : null;
+  }
+
+  async function loadData() {
+    const status = $("#dataStatus");
+    try {
+      const res = await fetch("data/racers.json", { cache: "no-cache" });
+      if (!res.ok) throw new Error(res.status);
+      const j = await res.json();
+      DB.racers = j.racers;
+      DB.meta = j;
+      const opts = [];
+      for (const [toban, row] of Object.entries(j.racers)) {
+        const key = normName(row[0]);
+        if (!DB.nameIndex.has(key)) DB.nameIndex.set(key, []);
+        DB.nameIndex.get(key).push(toban);
+        opts.push(`<option value="${esc(row[0])}（${toban}）"></option>`);
+      }
+      $("#racerList").innerHTML = opts.join("");
+      status.textContent = `選手データ ${Object.keys(j.racers).length}人（成績 ${j.period}・${j.updated} 更新）`;
+    } catch {
+      status.textContent = "選手データを読み込めませんでした（手入力で使えます）";
+      return;
+    }
+    try {
+      const idx = await (await fetch("data/programs/index.json", { cache: "no-cache" })).json();
+      const wd = "日月火水木金土";
+      $("#selDate").innerHTML = `<option value="">日付</option>` + idx.dates.map(d => {
+        const t = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
+        return `<option value="${d}">${t.getMonth() + 1}/${t.getDate()}(${wd[t.getDay()]})</option>`;
+      }).join("");
+      if (idx.dates.length) { $("#selDate").value = idx.dates.find(d => d <= todayStr()) || idx.dates[0]; await onDate(); }
+    } catch {
+      status.textContent += "／出走表データなし";
+    }
+  }
+
+  const todayStr = () => { const t = new Date(); return `${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, "0")}${String(t.getDate()).padStart(2, "0")}`; };
+
+  async function onDate() {
+    const d = $("#selDate").value;
+    const sv = $("#selVenue"), sr = $("#selRace");
+    sv.innerHTML = `<option value="">レース場</option>`; sr.innerHTML = `<option value="">R</option>`;
+    sv.disabled = sr.disabled = true;
+    if (!d) return;
+    if (!DB.programs[d]) DB.programs[d] = await (await fetch(`data/programs/${d}.json`, { cache: "no-cache" })).json();
+    sv.innerHTML += DB.programs[d].venues.map(v => `<option value="${v.code}">${esc(v.name)}</option>`).join("");
+    sv.disabled = false;
+  }
+
+  function onVenue() {
+    const v = currentVenue(), sr = $("#selRace");
+    sr.innerHTML = `<option value="">R</option>` + (v ? v.races.map(r => `<option value="${r.no}">${r.no}R ${r.deadline}</option>`).join("") : "");
+    sr.disabled = !v;
+  }
+
+  const currentVenue = () => DB.programs[$("#selDate").value]?.venues.find(v => v.code === $("#selVenue").value);
+
+  function onRace() {
+    const v = currentVenue();
+    const race = v?.races.find(r => r.no === +$("#selRace").value);
+    if (!race) return;
+    $("#venue").value = v.name;
+    $("#raceNo").value = race.no;
+    race.boats.forEach(b => {
+      const f = racerFields(b.toban, b.boat) || { name: b.name, note: "選手データなし" };
+      setBoat(b.boat, f, { wr: b.wr, motor: b.motor2, name: f.name || b.name });
+    });
+    render();
+    $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   // ---------------- model ----------------
@@ -320,7 +460,19 @@
     $("#weight").value = pref.weight;
     $("#weightVal").textContent = pref.weight + "%";
 
+    $("#selDate").addEventListener("change", () => onDate().catch(() => {}));
+    $("#selVenue").addEventListener("change", onVenue);
+    $("#selRace").addEventListener("change", onRace);
+
     $("#tab-predict").addEventListener("input", e => {
+      if (e.target.dataset.k === "name" && DB.racers) {
+        const toban = lookupName(e.target.value);
+        if (toban) {
+          const lane = +e.target.dataset.c;
+          const motor = $(`#boats input[data-c="${lane}"][data-k="motor"]`).value;
+          setBoat(lane, racerFields(toban, lane), { motor });
+        }
+      }
       if (e.target.id === "weight") {
         pref.weight = +e.target.value;
         $("#weightVal").textContent = pref.weight + "%";
@@ -354,6 +506,7 @@
     });
 
     render();
+    loadData();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   }
 

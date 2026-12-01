@@ -1,5 +1,5 @@
 // Caches the app shell so it opens offline after the first visit.
-const CACHE = "kyotei-nigashi-v1";
+const CACHE = "kyotei-nigashi-v2";
 const FILES = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {

@@ -26,6 +26,16 @@
 <main>
   <!-- 予想 -->
   <section id="tab-predict" class="pane is-on">
+    <div class="card loader">
+      <h2>出走表から読み込む</h2>
+      <div class="loader-row">
+        <select id="selDate" aria-label="日付"><option value="">日付</option></select>
+        <select id="selVenue" aria-label="レース場" disabled><option value="">レース場</option></select>
+        <select id="selRace" aria-label="レース" disabled><option value="">R</option></select>
+      </div>
+      <p class="hint" id="dataStatus">データを読み込み中…</p>
+    </div>
+
     <div class="card race-meta">
       <label>レース場<input id="venue" type="text" placeholder="例：住之江"></label>
       <label>R<input id="raceNo" type="number" inputmode="numeric" min="1" max="12" placeholder="12"></label>
@@ -45,6 +55,7 @@
     </div>
 
     <div id="boats"></div>
+    <datalist id="racerList"></datalist>
 
     <div id="result"></div>
   </section>
@@ -64,8 +75,15 @@
         <li><b>高い（65%以上）</b>… 2号艇が1号艇を逃がしやすい → イン逃げ信頼度アップ</li>
         <li><b>低い（50%未満）</b>… 差し・まくりで1号艇をつぶすタイプ → イン不信、2号艇頭も</li>
       </ul>
+      <h2>自動入力</h2>
+      <ul>
+        <li><b>出走表から読み込む</b>：日付・レース場・Rを選ぶと6艇ぶん全部入ります（枠なり進入として計算）。</li>
+        <li><b>選手名を入力</b>：名前か登録番号を入れて候補から選ぶと、その枠の逃がし率やコース別1着率が入ります。</li>
+        <li>逃がし率などは公式の競走成績データ（直近1年）から計算しています。走数が少ない選手は平均寄りに補正した値が入ります。勝率・平均STは公式の期別成績です。</li>
+        <li>データは GitHub Actions で毎日自動更新されます。</li>
+      </ul>
       <h2>入力するデータ</h2>
-      <p>出走表やコース別成績が見られるサイトから写します。空欄でも全国平均の値で計算します。</p>
+      <p>自動入力された値は手で直せます。空欄でも全国平均の値で計算します。</p>
       <ul>
         <li><b>全員</b>：全国勝率、平均ST、モーター2連率</li>
         <li><b>1号艇</b>：1コース1着率（イン逃げ率）</li>
