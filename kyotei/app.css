@@ -183,3 +183,10 @@ select:disabled { opacity: .5; }
 .boat-note { font-size: 12px; color: var(--dim); padding: 6px 12px 0; }
 .boat-note:empty { display: none; }
 #result { scroll-margin-top: 110px; }
+
+.tenji-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tenji-row label { display: flex; align-items: center; gap: 6px; }
+.link-btn { display: block; text-align: center; margin-top: 10px; text-decoration: none; color: var(--accent); font-weight: 700; }
+.link-btn[hidden] { display: none; }
+.nig-split { display: flex; gap: 12px; font-size: 13px; color: var(--dim); margin-top: 4px; }
+.nig-split b { color: var(--fg); }

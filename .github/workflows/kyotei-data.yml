@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +35,7 @@ jobs:
           restore-keys: kyotei-results-
 
       - name: Build data
-        run: python3 kyotei/tools/build_data.py --days 365 --cache .kyotei-cache
+        run: python3 kyotei/tools/build_data.py --days 365 --local-days 1095 --cache .kyotei-cache
 
       - name: Commit
         run: |

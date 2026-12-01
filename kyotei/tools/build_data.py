@@ -8,10 +8,11 @@ Sources (published by BOAT RACE / mbrace):
 
 Outputs (under kyotei/data/):
   racers.json               per-racer stats: 逃がし率, 2コース差し/まくり, コース別1着率, 勝率, 平均ST
+  local.json                per-racer, per-venue (当地) 逃がし率 and 1コース1着率
   programs/YYYYMMDD.json    出走表 for one day (all venues)
   programs/index.json       list of available program dates
 
-Usage:  python3 kyotei/tools/build_data.py [--days 365] [--cache DIR]
+Usage:  python3 kyotei/tools/build_data.py [--days 365] [--local-days 1095] [--cache DIR]
 Requires: pip install lhafile
 """
 import argparse
@@ -146,25 +147,39 @@ class Agg:
         if a is None:
             a = self.r[toban] = {"name": name, "n": [0] * 7, "w": [0] * 7,
                                  "nig_n": 0, "nig": 0, "sashi": 0, "makuri": 0,
-                                 "st_sum": 0.0, "st_n": 0}
+                                 "st_sum": 0.0, "st_n": 0, "loc": {}}
         return a
 
-    def add_race(self, race):
+    def add_race(self, race, national=True):
+        """national=False: only count the per-venue (当地) figures (used for the longer 当地 window)."""
         ents = race["entries"]
         winner = next((e for e in ents if e["rank"] == 1), None)
         c1 = next((e for e in ents if e["course"] == 1), None)
         for e in ents:
             a = self.get(e["toban"], e["name"])
-            if e["st"] is not None:
-                a["st_sum"] += e["st"]
-                a["st_n"] += 1
             c = e["course"]
+            if national:
+                if e["st"] is not None:
+                    a["st_sum"] += e["st"]
+                    a["st_n"] += 1
+                if c:
+                    a["n"][c] += 1
+                    if e["rank"] == 1:
+                        a["w"][c] += 1
             if not c:
                 continue
-            a["n"][c] += 1
-            if e["rank"] == 1:
-                a["w"][c] += 1
-            if c == 2 and winner is not None:
+            if c in (1, 2) and winner is not None and race["venue"]:
+                # 当地: [2コース走数, 逃がし数, 1コース走数, 1コース1着数]
+                loc = a["loc"].setdefault(race["venue"], [0, 0, 0, 0])
+                if c == 2:
+                    loc[0] += 1
+                    if c1 is not None and c1["rank"] == 1:
+                        loc[1] += 1
+                else:
+                    loc[2] += 1
+                    if e["rank"] == 1:
+                        loc[3] += 1
+            if national and c == 2 and winner is not None:
                 a["nig_n"] += 1
                 if c1 is not None and c1["rank"] == 1:
                     a["nig"] += 1
@@ -258,6 +273,7 @@ def write_json(path, obj):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=365, help="how many past days of results to aggregate")
+    ap.add_argument("--local-days", type=int, default=1095, help="window for the per-venue (当地) figures")
     ap.add_argument("--cache", default=os.environ.get("KYOTEI_CACHE", ""), help="directory to cache result archives")
     ap.add_argument("--keep-programs", type=int, default=4, help="how many program days to keep")
     args = ap.parse_args()
@@ -269,21 +285,23 @@ def main():
     # 1) results → per-racer course stats
     agg = Agg()
     first = last = None
-    days = [today - dt.timedelta(days=i) for i in range(args.days, 0, -1)]
+    span = max(args.days, args.local_days)
+    offsets = list(range(span, 0, -1))
+    days = [today - dt.timedelta(days=i) for i in offsets]
     # download in parallel (a few at a time) and parse in date order
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=6) as pool:
-        raws = dict(zip(days, pool.map(lambda d: get_day_file("K", d, args.cache), days)))
-    for i, day in zip(range(args.days, 0, -1), days):
-        raw = raws[day]
-        if raw is None:
-            continue
-        for race in parse_results(raw):
-            agg.add_race(race)
-        first = first or day
-        last = day
-        if i % 30 == 0:
-            print(f"results up to {day}: {len(agg.r)} racers", file=sys.stderr)
+        for i, day, raw in zip(offsets, days, pool.map(lambda d: get_day_file("K", d, args.cache), days)):
+            if raw is None:
+                continue
+            national = i <= args.days
+            for race in parse_results(raw):
+                agg.add_race(race, national)
+            if national:
+                first = first or day
+                last = day
+            if i % 60 == 0:
+                print(f"results up to {day}: {len(agg.r)} racers", file=sys.stderr)
 
     # 2) fan handbook → official 勝率 / 平均ST / 級
     fan = {}
@@ -296,7 +314,8 @@ def main():
             break
 
     racers = {}
-    for toban in set(agg.r) | set(fan):
+    active = {t for t, a in agg.r.items() if sum(a["n"])}
+    for toban in active | set(fan):
         a = agg.r.get(toban)
         f = fan.get(toban, {})
         st = f.get("st") or (round(a["st_sum"] / a["st_n"], 2) if a and a["st_n"] else None)
@@ -316,6 +335,11 @@ def main():
         "fields": ["name", "kyu", "wr", "st", "c2_n", "nigashi", "c2_sashi", "c2_makuri",
                    "c1_n", "c1_w", "c2_n_all", "c2_w", "c3_n", "c3_w", "c4_n", "c4_w", "c5_n", "c5_w", "c6_n", "c6_w"],
         "racers": racers,
+    })
+    write_json(os.path.join(OUT, "local.json"), {
+        "fields": ["c2_n", "nigashi", "c1_n", "c1_w"],
+        "days": args.local_days,
+        "racers": {t: a["loc"] for t, a in agg.r.items() if a["loc"] and t in racers},
     })
     print(f"racers.json: {len(racers)} racers ({first}〜{last}, fan{fan_period})", file=sys.stderr)
 

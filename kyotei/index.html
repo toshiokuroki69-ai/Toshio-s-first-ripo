@@ -57,6 +57,20 @@
     <div id="boats"></div>
     <datalist id="racerList"></datalist>
 
+    <div class="card" id="tenjiCard">
+      <h2>展示タイム</h2>
+      <div class="tenji-row">
+        <label><span class="num sm n1">1</span><input type="number" inputmode="decimal" step="any" data-c="1" data-k="tenji" placeholder="6.75"></label>
+        <label><span class="num sm n2">2</span><input type="number" inputmode="decimal" step="any" data-c="2" data-k="tenji" placeholder="6.75"></label>
+        <label><span class="num sm n3">3</span><input type="number" inputmode="decimal" step="any" data-c="3" data-k="tenji" placeholder="6.75"></label>
+        <label><span class="num sm n4">4</span><input type="number" inputmode="decimal" step="any" data-c="4" data-k="tenji" placeholder="6.75"></label>
+        <label><span class="num sm n5">5</span><input type="number" inputmode="decimal" step="any" data-c="5" data-k="tenji" placeholder="6.75"></label>
+        <label><span class="num sm n6">6</span><input type="number" inputmode="decimal" step="any" data-c="6" data-k="tenji" placeholder="6.75"></label>
+      </div>
+      <a id="beforeLink" class="ghost link-btn" target="_blank" rel="noopener" hidden>公式の直前情報を開く ↗</a>
+      <p class="hint">レースの約10〜20分前に公式サイトの「直前情報」に出ます。4艇以上入れると予想に反映されます。</p>
+    </div>
+
     <div id="result"></div>
   </section>
 
@@ -80,6 +94,8 @@
         <li><b>出走表から読み込む</b>：日付・レース場・Rを選ぶと6艇ぶん全部入ります（枠なり進入として計算）。</li>
         <li><b>選手名を入力</b>：名前か登録番号を入れて候補から選ぶと、その枠の逃がし率やコース別1着率が入ります。</li>
         <li>逃がし率などは公式の競走成績データ（直近1年）から計算しています。走数が少ない選手は平均寄りに補正した値が入ります。勝率・平均STは公式の期別成績です。</li>
+        <li><b>当地逃がし率</b>：その選手がこのレース場で2コースだったときの逃がし率です。走数が少ないと全国の逃がし率寄りに補正されます。予想では全国と当地を半々で使います。</li>
+        <li><b>展示タイム</b>：「公式の直前情報を開く」から見て6艇ぶん入れます（公式サイトから自動では取り込めないため手入力）。平均より0.1秒速いと、その艇の評価が約1.5倍になります。</li>
         <li>データは GitHub Actions で毎日自動更新されます。</li>
       </ul>
       <h2>入力するデータ</h2>
@@ -87,7 +103,7 @@
       <ul>
         <li><b>全員</b>：全国勝率、平均ST、モーター2連率</li>
         <li><b>1号艇</b>：1コース1着率（イン逃げ率）</li>
-        <li><b>2号艇</b>：逃がし率、2コース差し率、2コースまくり率</li>
+        <li><b>2号艇</b>：逃がし率、当地逃がし率、2コース差し率、2コースまくり率</li>
         <li><b>3〜6号艇</b>：そのコースでの1着率</li>
       </ul>
       <h2>計算のしかた</h2>

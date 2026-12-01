@@ -15,7 +15,7 @@
   ];
   const EXTRA = {
     1: [["nige", "1コース1着率%", "55", true]],
-    2: [["nigashi", "逃がし率%", "55", true], ["sashi", "2コース差し率%", "9"], ["makuri", "2コースまくり率%", "4"]],
+    2: [["nigashi", "逃がし率%", "55", true], ["local", "当地逃がし率%", "55", true], ["sashi", "2コース差し率%", "9"], ["makuri", "2コースまくり率%", "4"]],
   };
   for (let c = 3; c <= 6; c++) EXTRA[c] = [["cwin", `${c}コース1着率%`, String(BASE_WIN[c])]];
 
@@ -30,6 +30,15 @@
       { name: "伊藤 六郎", wr: 4.60, st: 0.18, motor: 26, cwin: 2 },
     ],
   };
+
+  const VENUES = ["桐生", "戸田", "江戸川", "平和島", "多摩川", "浜名湖", "蒲郡", "常滑", "津", "三国", "びわこ", "住之江",
+    "尼崎", "鳴門", "丸亀", "児島", "宮島", "徳山", "下関", "若松", "芦屋", "福岡", "唐津", "大村"];
+  const venueCode = name => {
+    const n = String(name || "").replace(/[\s\u3000]|ボートレース/g, "");
+    const i = VENUES.indexOf(n);
+    return i < 0 ? "" : String(i + 1).padStart(2, "0");
+  };
+  const FORM_INPUTS = "#boats input, #tenjiCard input";
 
   const STORE_DRAFT = "kyotei-draft-v1";
   const STORE_HIST = "kyotei-history-v1";
@@ -64,9 +73,9 @@
 
   function readForm() {
     const boats = [1, 2, 3, 4, 5, 6].map(() => ({}));
-    document.querySelectorAll("#boats input").forEach(inp => {
+    document.querySelectorAll(FORM_INPUTS).forEach(inp => {
       const b = boats[+inp.dataset.c - 1], k = inp.dataset.k;
-      if (k === "name") { b.name = inp.value.trim(); return; }
+      if (k === "name") { b.name = inp.value.trim(); if (inp.dataset.toban) b.toban = inp.dataset.toban; return; }
       const v = parseFloat(inp.value);
       if (Number.isFinite(v)) b[k] = v;
     });
@@ -77,19 +86,21 @@
   function fillForm(d) {
     $("#venue").value = d?.venue ?? "";
     $("#raceNo").value = d?.raceNo ?? "";
-    document.querySelectorAll("#boats input").forEach(inp => {
-      const v = d?.boats?.[+inp.dataset.c - 1]?.[inp.dataset.k];
-      inp.value = v ?? "";
+    document.querySelectorAll(FORM_INPUTS).forEach(inp => {
+      const b = d?.boats?.[+inp.dataset.c - 1];
+      inp.value = b?.[inp.dataset.k] ?? "";
+      if (inp.dataset.k === "name") inp.dataset.toban = b?.toban ?? "";
     });
+    updateBeforeLink();
     document.querySelectorAll("[data-note]").forEach(el => {
       el.textContent = d?.boats?.[+el.dataset.note - 1]?.note ?? "";
     });
   }
 
   // ---------------- official data (built by tools/build_data.py) ----------------
-  const DB = { racers: null, meta: null, programs: {}, nameIndex: new Map() };
+  const DB = { racers: null, local: null, meta: null, programs: {}, nameIndex: new Map() };
   const PRIOR_N = 5; // shrink small samples toward the national average by this many virtual races
-  const shrink = (wins, n, avgPct) => +(((wins + avgPct / 100 * PRIOR_N) / (n + PRIOR_N)) * 100).toFixed(1);
+  const shrink = (wins, n, avgPct, m = PRIOR_N) => +(((wins + avgPct / 100 * m) / (n + m)) * 100).toFixed(1);
   const normName = s => String(s || "").replace(/[\s　]/g, "");
 
   function racerRow(toban) {
@@ -101,10 +112,10 @@
   }
 
   // Values a racer brings to a given lane (枠なり: lane = course).
-  function racerFields(toban, lane) {
+  function racerFields(toban, lane, vc = venueCode($("#venue").value)) {
     const r = racerRow(toban);
     if (!r) return null;
-    const f = { name: r.name, note: "" };
+    const f = { toban, name: r.name, note: "" };
     if (r.wr) f.wr = r.wr;
     if (r.st) f.st = r.st;
     const pctTxt = (w, n) => (n ? `${(w / n * 100).toFixed(1)}%` : "—");
@@ -122,6 +133,14 @@
         f.makuri = shrink(r.makuri, r.c2n, 4);
       }
       f.note = `${r.kyu || ""} 2コース${r.c2n}走：逃がし${r.nig}回（${pctTxt(r.nig, r.c2n)}）差し${r.sashi}・まくり${r.makuri}`;
+      const L = vc && DB.local?.[toban]?.[vc];
+      if (L && L[0]) {
+        // shrink the venue rate toward the racer's own national rate (10 virtual races)
+        f.local = shrink(L[1], L[0], f.nigashi ?? AVG.nigashi, 10);
+        f.note += ` ／ 当地${VENUES[+vc - 1]} 2コース${L[0]}走：逃がし${L[1]}回（${pctTxt(L[1], L[0])}）`;
+      } else if (vc) {
+        f.note += ` ／ 当地${VENUES[+vc - 1]}の2コース出走なし`;
+      }
     } else {
       let w;
       ({ n, w } = r.course(lane));
@@ -133,7 +152,8 @@
   }
 
   function setBoat(lane, f, keep = {}) {
-    const keys = ["name", "wr", "st", "motor", "nige", "nigashi", "sashi", "makuri", "cwin"];
+    const keys = ["name", "wr", "st", "motor", "nige", "nigashi", "local", "sashi", "makuri", "cwin"];
+    $(`#boats input[data-c="${lane}"][data-k="name"]`).dataset.toban = f.toban || "";
     keys.forEach(k => {
       const inp = $(`#boats input[data-c="${lane}"][data-k="${k}"]`);
       if (!inp) return;
@@ -160,6 +180,8 @@
       const j = await res.json();
       DB.racers = j.racers;
       DB.meta = j;
+      fetch("data/local.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null)
+        .then(l => { DB.local = l?.racers || null; refreshLocal(); }).catch(() => {});
       const opts = [];
       for (const [toban, row] of Object.entries(j.racers)) {
         const key = normName(row[0]);
@@ -214,17 +236,40 @@
     $("#venue").value = v.name;
     $("#raceNo").value = race.no;
     race.boats.forEach(b => {
-      const f = racerFields(b.toban, b.boat) || { name: b.name, note: "選手データなし" };
+      const f = racerFields(b.toban, b.boat, v.code) || { name: b.name, note: "選手データなし" };
       setBoat(b.boat, f, { wr: b.wr, motor: b.motor2, name: f.name || b.name });
     });
+    document.querySelectorAll('#tenjiCard input').forEach(i => { i.value = ""; });
+    updateBeforeLink();
     render();
-    $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#tenjiCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // Re-derive lane 2's 当地 figure when the venue changes.
+  function refreshLocal() {
+    const inp = $('#boats input[data-c="2"][data-k="name"]');
+    const toban = inp?.dataset.toban;
+    if (!toban || !DB.racers) return;
+    const f = racerFields(toban, 2);
+    if (!f) return;
+    $('#boats input[data-c="2"][data-k="local"]').value = f.local ?? "";
+    $('[data-note="2"]').textContent = f.note;
+  }
+
+  function updateBeforeLink() {
+    const a = $("#beforeLink");
+    if (!a) return;
+    const vc = venueCode($("#venue").value), rno = parseInt($("#raceNo").value, 10);
+    const hd = $("#selDate")?.value || todayStr();
+    a.hidden = !(vc && rno >= 1 && rno <= 12);
+    if (!a.hidden) a.href = `https://www.boatrace.jp/owpc/pc/race/beforeinfo?rno=${rno}&jcd=${vc}&hd=${hd}`;
   }
 
   // ---------------- model ----------------
   const val = (b, k) => (Number.isFinite(b[k]) ? b[k] : AVG[k]);
   // Today's condition: start timing and motor.
-  const todayFactor = b => Math.exp(-10 * (val(b, "st") - AVG.st)) * (1 + (val(b, "motor") - AVG.motor) / 120);
+  // td: how much faster than the race average the exhibition time was (seconds)
+  const todayFactor = (b, td = 0) => Math.exp(-10 * (val(b, "st") - AVG.st)) * (1 + (val(b, "motor") - AVG.motor) / 120) * Math.exp(4 * td);
   // Overall skill from national win rate.
   const skillFactor = b => Math.exp(0.28 * (val(b, "wr") - AVG.wr));
   const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
@@ -236,8 +281,16 @@
 
     // 1) lane-1 win probability: blend 2号艇の逃がし率 and 1号艇のイン逃げ率
     const nige = Number.isFinite(b1.nige) ? b1.nige : clamp(AVG.nige + (val(b1, "wr") - AVG.wr) * 8, 25, 80);
-    const nigashi = Number.isFinite(b2.nigashi) ? b2.nigashi : AVG.nigashi;
+    const nigNat = Number.isFinite(b2.nigashi) ? b2.nigashi : AVG.nigashi;
+    const local = Number.isFinite(b2.local) ? b2.local : null;
+    const nigashi = local == null ? nigNat : (nigNat + local) / 2; // 全国と当地を半々
     const base = w * nigashi + (1 - w) * nige;
+
+    // exhibition times: only used when at least 4 boats have one
+    const T = B.map(b => b.tenji).filter(Number.isFinite);
+    const tAvg = T.length >= 4 ? mean(T) : null;
+    const td = B.map(b => (tAvg != null && Number.isFinite(b.tenji) ? clamp(tAvg - b.tenji, -0.15, 0.15) : 0));
+    const adjTenji = td[0] * 100 * 0.4;
 
     const adjST = (mean([2, 3, 4].map(i => val(B[i - 1], "st"))) - val(b1, "st")) * 100 * 1.2;
     const adjMotor = (val(b1, "motor") - mean(B.slice(1).map(b => val(b, "motor")))) * 0.12;
@@ -245,7 +298,7 @@
     // 3号艇 starts faster than the 2号艇 "wall" → まくり risk for lane 1
     const wallGap = val(b2, "st") - val(b3, "st");
     const adjWall = wallGap > 0 ? -wallGap * 100 * 0.8 : 0;
-    const p1 = clamp(base + adjST + adjMotor + adjWr + adjWall, 5, 92) / 100;
+    const p1 = clamp(base + adjST + adjMotor + adjWr + adjWall + adjTenji, 5, 92) / 100;
 
     // 2) split the non-escape share among lanes 2-6
     const attack = [0];
@@ -262,14 +315,14 @@
         baseWin = hasCourse ? b.cwin : BASE_WIN[c];
       }
       // course-specific data already contains the racer's skill; otherwise use win rate
-      attack.push(Math.max(0.3, baseWin) * todayFactor(b) * (hasCourse ? Math.sqrt(skillFactor(b)) : skillFactor(b)));
+      attack.push(Math.max(0.3, baseWin) * todayFactor(b, td[c - 1]) * (hasCourse ? Math.sqrt(skillFactor(b)) : skillFactor(b)));
     }
     if (wallGap > 0) attack[2] *= 1 + wallGap * 100 * 0.08;
     const atkSum = attack.reduce((s, x) => s + x, 0);
     const win = [p1, ...attack.slice(1).map(a => (1 - p1) * a / atkSum)];
 
     // 3) strengths for 2nd/3rd place
-    const place = B.map((b, i) => BASE_PLACE[i + 1] * todayFactor(b) * skillFactor(b));
+    const place = B.map((b, i) => BASE_PLACE[i + 1] * todayFactor(b, td[i]) * skillFactor(b));
     const S = place.reduce((s, x) => s + x, 0);
 
     const tri = [];
@@ -293,6 +346,16 @@
     if (nigashi >= 65) notes.push({ t: "good", s: `2号艇は逃がし率${nigashi}%と高く、1号艇を逃がしやすい` });
     else if (nigashi < 50) notes.push({ t: "bad", s: `2号艇は逃がし率${nigashi}%と低く、1号艇をつぶしにくるタイプ` });
     if (!Number.isFinite(b2.nigashi)) notes.push({ t: "warn", s: "2号艇の逃がし率が未入力（平均55%で計算）" });
+    if (local != null && local - nigNat >= 8) notes.push({ t: "good", s: `当地では逃がし率${local}%と全国（${nigNat}%）より高い` });
+    if (local != null && nigNat - local >= 8) notes.push({ t: "bad", s: `当地では逃がし率${local}%と全国（${nigNat}%）より低い` });
+    if (tAvg != null) {
+      if (td[0] >= 0.05) notes.push({ t: "good", s: "1号艇の展示タイムが平均より速い" });
+      if (td[0] <= -0.05) notes.push({ t: "bad", s: "1号艇の展示タイムが平均より遅い" });
+      const best = td.indexOf(Math.max(...td));
+      if (best > 0 && td[best] >= 0.05) notes.push({ t: "warn", s: `${best + 1}号艇の展示タイムが一番速い` });
+    } else if (T.length) {
+      notes.push({ t: "warn", s: "展示タイムは4艇以上入れると反映されます" });
+    }
     if (adjST >= 2) notes.push({ t: "good", s: "1号艇のSTが周りより速い" });
     if (adjST <= -2) notes.push({ t: "bad", s: "1号艇のSTが周りより遅く、出遅れに注意" });
     if (wallGap >= 0.02) notes.push({ t: "bad", s: "3号艇のSTが2号艇より速く、壁が薄い → 3号艇のまくり注意" });
@@ -313,7 +376,7 @@
     else if (p1 >= 0.38) verdict = { t: "warn", s: "イン不安・波乱含み" };
     else verdict = { t: "bad", s: "荒れ模様" };
 
-    return { p1, nige, nigashi, win, tri, exa, notes, verdict, weight };
+    return { p1, nige, nigashi, nigNat, local, tenjiUsed: tAvg != null, win, tri, exa, notes, verdict, weight };
   }
 
   // ---------------- render prediction ----------------
@@ -355,7 +418,8 @@
         <div class="weight-head"><span>${esc(race.boats[1].name || "2号艇")}</span><strong>${r.nigashi.toFixed(0)}%</strong></div>
         <div class="gauge"><span class="fill" style="width:${clamp(r.nigashi, 0, 100)}%"></span><span class="avg" style="left:${AVG.nigashi}%"></span></div>
         <div class="gauge-scale"><span>0%</span><span>全国平均 ${AVG.nigashi}%</span><span>100%</span></div>
-        <p class="hint">${nigashiNote}（重視度 ${pref.weight}% で計算）</p>
+        <div class="nig-split"><span>全国 <b>${r.nigNat.toFixed(0)}%</b></span><span>当地 <b>${r.local == null ? "—" : r.local.toFixed(0) + "%"}</b></span>${r.local == null ? "" : "<span>→ 半々で使用</span>"}</div>
+        <p class="hint">${nigashiNote}（重視度 ${pref.weight}% で計算${r.tenjiUsed ? "・展示タイム反映" : ""}）</p>
       </div>
 
       <div class="card">
@@ -473,12 +537,13 @@
           setBoat(lane, racerFields(toban, lane), { motor });
         }
       }
+      if (e.target.id === "venue" || e.target.id === "raceNo") { refreshLocal(); updateBeforeLink(); }
       if (e.target.id === "weight") {
         pref.weight = +e.target.value;
         $("#weightVal").textContent = pref.weight + "%";
         save(STORE_PREF, pref);
       }
-      if (e.target.closest("#boats, .race-meta, .weight-card")) render();
+      if (e.target.closest("#boats, #tenjiCard, .race-meta, .weight-card")) render();
     });
     $("#tab-predict").addEventListener("click", e => {
       const pt = e.target.closest("[data-points]");
