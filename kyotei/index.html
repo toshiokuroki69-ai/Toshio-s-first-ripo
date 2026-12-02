@@ -73,8 +73,10 @@
 
     <div class="card" id="oddsCard">
       <h2>オッズ</h2>
-      <a id="oddsLink" class="ghost link-btn" target="_blank" rel="noopener" hidden style="margin-top:0">公式サイトでオッズを見る ↗</a>
-      <p class="hint">オッズを見たら、下の「おすすめ買い目」の表にある「オッズ」の欄に数字を入れてください。</p>
+      <button id="btnFetchOdds" class="primary" type="button" hidden>オッズを取り込む</button>
+      <p class="hint" id="oddsMsg"></p>
+      <a id="oddsLink" class="ghost link-btn" target="_blank" rel="noopener" hidden>公式サイトでオッズを見る ↗</a>
+      <p class="hint" id="oddsHelp">オッズを見たら、下の「おすすめ買い目」の表にある「オッズ」の欄に数字を入れてください。</p>
     </div>
 
     <div id="result"></div>
@@ -119,6 +121,15 @@
         <li>1号艇が負ける分を、2〜6号艇の決まり手データと当日の機力で分け合う</li>
         <li>2・3着は各艇の地力から計算し、3連単120通りの確率を出す</li>
       </ol>
+      <h2 id="serverSetup">オッズを自動で取り込む設定</h2>
+      <p>Cloudflare（クラウドフレア）に作った自分専用のサーバーのアドレスを入れると、予想画面に「オッズを取り込む」ボタンが出ます。</p>
+      <button id="btnCopyWorker" class="ghost" type="button">サーバー用のプログラムをコピー</button>
+      <p class="hint" id="copyWorkerMsg"></p>
+      <label class="field-label">サーバーのアドレス（https://〜.workers.dev）
+        <input id="serverUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://kyotei-odds.〇〇.workers.dev">
+      </label>
+      <button id="btnSaveServer" class="primary" type="button" style="margin-top:8px">保存してテスト</button>
+      <p class="hint" id="serverMsg"></p>
       <h2>オッズを入れて「買い」「見送り」を決める</h2>
       <ol>
         <li>「公式サイトでオッズを見る」を押す</li>

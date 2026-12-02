@@ -356,8 +356,67 @@
       <button id="btnSave" class="primary">この予想を履歴に保存</button>`;
   }
 
+  // ---------------- odds server (the user's own Cloudflare Worker) ----------------
+  const STORE_SERVER = "kyotei-odds-server-v1";
+  let serverUrl = load(STORE_SERVER, "");
+
+  async function fetchOdds() {
+    const race = readForm();
+    const jcd = venueCode(race.venue), rno = race.raceNo;
+    const hd = $("#selDate")?.value || todayStr();
+    const msg = $("#oddsMsg");
+    if (!jcd || !rno) { msg.textContent = "先にレース場とRを選んでください。"; return; }
+    msg.textContent = "取り込み中…";
+    try {
+      const res = await fetch(`${serverUrl}?jcd=${jcd}&rno=${rno}&hd=${hd}`);
+      const j = await res.json();
+      if (!j.ok) { msg.textContent = j.error || "取り込めませんでした。"; return; }
+      odds = { jcd, rno, hd, v: j.odds };
+      save(STORE_ODDS, odds);
+      const t = new Date(j.at);
+      msg.innerHTML = `<span class="hit">取り込みました</span>（${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")} のオッズ）`;
+      render();
+    } catch {
+      msg.textContent = "取り込めませんでした。電波か、サーバーのアドレスを確認してください。";
+    }
+  }
+
+  async function saveServer() {
+    const msg = $("#serverMsg");
+    let u = $("#serverUrl").value.trim().replace(/\/+$/, "");
+    if (u && !/^https?:\/\//.test(u)) u = "https://" + u;
+    if (!u) { serverUrl = ""; save(STORE_SERVER, ""); msg.textContent = "アドレスを消しました。"; renderOddsCard(); return; }
+    msg.textContent = "テスト中…";
+    try {
+      const j = await (await fetch(u)).json();
+      if (!j.ok) throw new Error();
+      serverUrl = u;
+      save(STORE_SERVER, u);
+      $("#serverUrl").value = u;
+      msg.innerHTML = '<span class="hit">成功！</span> 予想画面に「オッズを取り込む」ボタンが出ます。';
+      renderOddsCard();
+    } catch {
+      msg.textContent = "つながりませんでした。アドレスが正しいか、Cloudflareで「デプロイ」を押したか確認してください。";
+    }
+  }
+
+  async function copyWorker() {
+    const msg = $("#copyWorkerMsg");
+    try {
+      const code = await (await fetch("worker/odds-worker.js", { cache: "no-cache" })).text();
+      await navigator.clipboard.writeText(code);
+      msg.innerHTML = '<span class="hit">コピーしました。</span>';
+    } catch {
+      msg.textContent = "コピーできませんでした。もう一度押してください。";
+    }
+  }
+
   // odds card: link to the official odds page for the race in the form
   function renderOddsCard() {
+    $("#btnFetchOdds").hidden = !serverUrl;
+    $("#oddsHelp").textContent = serverUrl
+      ? "ボタンを押すと、下の「おすすめ買い目」にオッズと「買い」「見送り」が出ます。"
+      : "オッズを見たら、下の「おすすめ買い目」の表にある「オッズ」の欄に数字を入れてください。";
     const race = readForm();
     const vc = venueCode(race.venue), rno = race.raceNo;
     const hd = $("#selDate")?.value || todayStr();
@@ -516,6 +575,7 @@
     $("#tab-predict").addEventListener("click", e => {
       const pt = e.target.closest("[data-points]");
       if (pt) { pref.points = +pt.dataset.points; save(STORE_PREF, pref); render(); }
+      if (e.target.id === "btnFetchOdds") fetchOdds();
       if (e.target.id === "btnOddsClear") { odds = null; save(STORE_ODDS, null); render(); }
       const md = e.target.closest("[data-mode]");
       if (md) { pref.mode = md.dataset.mode; save(STORE_PREF, pref); render(); }
@@ -547,6 +607,11 @@
       renderHistory();
     });
 
+    $("#serverUrl").value = serverUrl;
+    $("#tab-help").addEventListener("click", e => {
+      if (e.target.id === "btnSaveServer") saveServer();
+      if (e.target.id === "btnCopyWorker") copyWorker();
+    });
     render();
     renderOddsCard();
     loadData();

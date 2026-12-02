@@ -200,3 +200,4 @@ select:disabled { opacity: .5; }
 .odds-in { width: 72px; padding: 6px; font-size: 16px; text-align: right; }
 .judge { font-weight: 800; white-space: nowrap; }
 .picks td, .picks th { white-space: nowrap; }
+.field-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); margin-top: 10px; }
