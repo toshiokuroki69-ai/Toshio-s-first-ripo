@@ -1,0 +1,46 @@
+name: 競艇オッズ収集
+
+on:
+  schedule:
+    # JST 23:41 (UTC 14:41): after the last night race, collect that day's final 3連単 odds
+    - cron: "41 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kyotei-data
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install lhafile
+
+      # one page every 5 seconds, about 140 pages a night
+      - name: Collect odds
+        run: python3 kyotei/tools/collect_odds.py --wait 5
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add kyotei/odds-history
+          if git diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git commit -m "Collect kyotei odds"
+          for i in 1 2 3; do
+            git pull --rebase && git push && break
+            sleep 10
+          done

@@ -60,6 +60,8 @@ def main():
     ap.add_argument("--local-days", type=int, default=1095)
     ap.add_argument("--cache", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--odds-dir", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "odds-history"),
+                    help="collected final odds (tools/collect_odds.py); attached to races when present")
     a = ap.parse_args()
     start = dt.date.fromisoformat(a.start)
     end = dt.date.fromisoformat(a.end)
@@ -103,6 +105,11 @@ def main():
             if braw is None or kraw is None:
                 continue
             extra = parse_extra(kraw)
+            odds_path = os.path.join(a.odds_dir, f"{day:%Y%m%d}.json")
+            day_odds = {}
+            if os.path.exists(odds_path):
+                with open(odds_path, encoding="utf-8") as f:
+                    day_odds = json.load(f).get("races", {})
             for v in bd.parse_program(braw):
                 for r in v["races"]:
                     x = extra.get((v["code"], r["no"]))
@@ -121,6 +128,7 @@ def main():
                                    "tenji": x["tenji"].get(b["boat"])} for b in r["boats"]],
                         "waku": all(x["course"].get(i) == i for i in range(1, 7)),
                         "tri": x["tri"], "pay": x["pay"],
+                        "odds": day_odds.get(f"{v['code']}-{r['no']}"),
                     })
     races.sort(key=lambda r: (r["date"], r["venue"], r["no"]))
     print(f"test races: {len(races)}  skipped: {skipped}", file=sys.stderr)

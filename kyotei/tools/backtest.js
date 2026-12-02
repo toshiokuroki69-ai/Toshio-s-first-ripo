@@ -183,6 +183,39 @@ out.venues = Object.entries(byVenue).map(([v, ev]) => ({ venue: v, in: data.venu
 console.log(`\n== 場別（確認用・${bestN}点）`);
 for (const v of out.venues) console.log(`${v.venue} イン${v.in}% ${v.races}R 回収率${fmt(v.roi)}`);
 
+// ---- 7) 「買い」だけ買った場合（集めた最終オッズがあるレースのみ） ----
+// The official odds page lists the 120 odds row by row: column = 1着 (1..6), row r = r-th (2着, 3着) pair.
+const ODDS_ORDER = (() => {
+  const pairs = {};
+  for (let f = 1; f <= 6; f++) {
+    pairs[f] = [];
+    for (let s = 1; s <= 6; s++) for (let t = 1; t <= 6; t++) if (s !== f && t !== f && t !== s) pairs[f].push(`${f}-${s}-${t}`);
+  }
+  const order = [];
+  for (let r = 0; r < 20; r++) for (let f = 1; f <= 6; f++) order.push(pairs[f][r]);
+  return order;
+})();
+const withOdds = races.filter(r => Array.isArray(r.odds) && r.odds.length === 120);
+if (withOdds.length) {
+  console.log(`\n== 「買い」だけ買った場合（最終オッズあり ${withOdds.length}R・選んだ設定）`);
+  out.value = [];
+  for (const n of [6, 10, 20, 120]) for (const th of [1.0, 1.2, 1.5]) {
+    let cost = 0, ret = 0, hit = 0, raced = 0, bets = 0;
+    for (const r of withOdds) {
+      const om = Object.fromEntries(ODDS_ORDER.map((c, i) => [c, r.odds[i]]));
+      const p = M.predict(r.form, chosen.weight, { venueIn: data.venues[r.venue], venueK: chosen.venueK });
+      const buy = p.tri.slice(0, n).filter(x => x.p * (om[x.c.join("-")] || 0) >= th).map(x => x.c.join("-"));
+      if (!buy.length) continue;
+      raced++; bets += buy.length; cost += buy.length * 100;
+      if (buy.includes(r.tri)) { hit++; ret += r.pay; }
+    }
+    const row = { n, th, races: withOdds.length, raced, bets, hit, cost, ret, roi: cost ? ret / cost : 0 };
+    out.value.push(row);
+    console.log(`上位${String(n).padStart(3)}点から 期待値${th.toFixed(1)}以上 | 購入${raced}R ${bets}点 的中${hit} | 回収率 ${fmt(row.roi)}`);
+  }
+  console.log("（払戻は実際の確定配当。確定オッズで判定しているので、締切前のオッズで判定する実際の使い方より少し有利な条件です）");
+}
+
 // ---- 6) summary for the app (all 3 months, chosen setting): per 荒れ度 band and points ----
 const appOut = opt("--app-json");
 if (appOut) {
