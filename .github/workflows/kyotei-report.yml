@@ -1,0 +1,69 @@
+name: 競艇 成績レポート
+
+# Runs right after the nightly odds collection. On Sundays it writes the week's report,
+# on the last day of the month the month's report (kyotei/tools/report.py --auto).
+on:
+  workflow_run:
+    workflows: ["競艇オッズ収集"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "week または month（空なら自動判定）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kyotei-data
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - run: pip install lhafile
+
+      - uses: actions/cache@v4
+        with:
+          path: .kyotei-cache
+          key: kyotei-results-report-${{ github.run_id }}
+          restore-keys: kyotei-results-
+
+      - name: Make report
+        run: |
+          if [ -n "${{ github.event.inputs.kind }}" ]; then
+            python3 kyotei/tools/report.py --kind "${{ github.event.inputs.kind }}" --cache .kyotei-cache
+          else
+            python3 kyotei/tools/report.py --auto --cache .kyotei-cache
+          fi
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add kyotei/data/reports || true
+          if git diff --cached --quiet; then
+            echo "no report today"
+            exit 0
+          fi
+          git commit -m "Add kyotei report"
+          for i in 1 2 3; do
+            git pull --rebase && git push && break
+            sleep 10
+          done

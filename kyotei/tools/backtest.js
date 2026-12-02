@@ -101,6 +101,8 @@ for (const vk of VENUE_K) for (const w of WEIGHTS) {
 }
 combos.sort((a, b) => b.avg - a.avg);
 // --weight / --venueK fix the setting (e.g. the one chosen by probability accuracy instead of ROI)
+// --defaults: use the app's current setting from model.js
+if (args.includes("--defaults")) { args.push("--weight", String(M.DEFAULTS.weight), "--venueK", String(M.DEFAULTS.venueK)); }
 const chosen = opt("--weight") != null
   ? { weight: +opt("--weight"), venueK: +opt("--venueK", "0"), avg: null }
   : combos[0];
@@ -213,6 +215,9 @@ if (withOdds.length) {
     out.value.push(row);
     console.log(`上位${String(n).padStart(3)}点から 期待値${th.toFixed(1)}以上 | 購入${raced}R ${bets}点 的中${hit} | 回収率 ${fmt(row.roi)}`);
   }
+  // reference: the same races, buying the top N without looking at odds
+  const evW = evaluate(withOdds, chosen.weight, chosen.venueK);
+  out.plainWithOdds = [6, 10, 20].map(n => roi(evW, n));
   console.log("（払戻は実際の確定配当。確定オッズで判定しているので、締切前のオッズで判定する実際の使い方より少し有利な条件です）");
 }
 

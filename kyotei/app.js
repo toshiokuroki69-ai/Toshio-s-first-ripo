@@ -432,7 +432,44 @@
   };
   const band = n => (n >= 65 ? "高（65%〜）" : n >= 50 ? "中（50〜65%）" : "低（〜50%）");
 
+  // ---------------- weekly / monthly reports (kyotei/data/reports, made by GitHub Actions) ----------------
+  async function renderReports() {
+    const box = $("#reports");
+    let idx;
+    try {
+      const res = await fetch("data/reports/index.json", { cache: "no-cache" });
+      if (!res.ok) throw new Error();
+      idx = await res.json();
+    } catch {
+      box.innerHTML = `<div class="card"><h2>成績レポート</h2><p class="hint" style="margin-top:0">毎週日曜の夜と月末の夜に、「買い」だけ買った場合の回収率を自動で計算してここに出します。最初のレポートは次の日曜日の夜にできます。</p></div>`;
+      return;
+    }
+    const items = await Promise.all(idx.reports.slice(0, 8).map(r =>
+      fetch(`data/reports/${r.file}`, { cache: "no-cache" }).then(x => x.json()).catch(() => null)));
+    const card = rep => {
+      if (!rep) return "";
+      const main = rep.value.find(v => v.n === 6 && v.th === 1.2);
+      const plain6 = rep.plain.find(v => v.n === 6);
+      const rows = rep.value.map(v => `<tr><td>上位${v.n}点・${v.th.toFixed(1)}以上</td><td>${v.raced}R</td><td>${v.hit}</td><td>${pct(v.roi, 0)}</td></tr>`).join("");
+      return `<div class="card">
+        <h2>${rep.kind === "week" ? "週間" : "月間"}レポート ${esc(rep.label)}</h2>
+        <div class="summary">
+          <div class="stat"><div class="lab">「買い」だけ（アプリの設定）</div><div class="val">${main ? pct(main.roi, 0) : "—"}</div>
+            <div class="sub">${main ? `${main.raced}レース・${main.bets}点・的中${main.hit}回` : "オッズのデータなし"}</div></div>
+          <div class="stat"><div class="lab">参考：オッズを見ずに6点</div><div class="val">${plain6 ? pct(plain6.roi, 0) : "—"}</div>
+            <div class="sub">${plain6 ? `${plain6.races}レース・的中${plain6.hit}回` : ""}</div></div>
+        </div>
+        <details><summary class="hint">ほかの買い方</summary>
+          <table class="band"><thead><tr><th>買い方（期待値）</th><th>買ったR</th><th>的中</th><th>回収率</th></tr></thead><tbody>${rows}</tbody></table>
+        </details>
+        <p class="hint">確定オッズで「買い」を判定し、実際の配当で計算（実際は締切前のオッズで判定するので、少し有利な条件です）。</p>
+      </div>`;
+    };
+    box.innerHTML = items.map(card).join("");
+  }
+
   function renderHistory() {
+    renderReports();
     const hist = load(STORE_HIST, []);
     const done = hist.filter(h => h.result);
     const hits = done.filter(h => h.buys.includes(h.result.join("-")));
