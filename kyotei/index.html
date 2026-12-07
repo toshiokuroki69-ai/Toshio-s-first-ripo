@@ -67,13 +67,15 @@
         <label><span class="num sm n5">5</span><input type="number" inputmode="decimal" step="any" data-c="5" data-k="tenji" placeholder="6.75"></label>
         <label><span class="num sm n6">6</span><input type="number" inputmode="decimal" step="any" data-c="6" data-k="tenji" placeholder="6.75"></label>
       </div>
+      <button id="btnFetchTenji" class="primary" type="button" hidden style="margin-top:10px">展示タイムを取り込む</button>
+      <p class="hint" id="tenjiMsg"></p>
       <a id="beforeLink" class="ghost link-btn" target="_blank" rel="noopener" hidden>公式の直前情報を開く ↗</a>
       <p class="hint">レースの約10〜20分前に公式サイトの「直前情報」に出ます。4艇以上入れると予想に反映されます。</p>
     </div>
 
     <div class="card" id="oddsCard">
       <h2>オッズ</h2>
-      <button id="btnFetchOdds" class="primary" type="button" hidden>オッズを取り込む</button>
+      <button id="btnFetchOdds" class="primary" type="button" hidden>展示タイムとオッズを取り込む</button>
       <p class="hint" id="oddsMsg"></p>
       <a id="oddsLink" class="ghost link-btn" target="_blank" rel="noopener" hidden>公式サイトでオッズを見る ↗</a>
       <p class="hint" id="oddsHelp">オッズを見たら、下の「おすすめ買い目」の表にある「オッズ」の欄に数字を入れてください。</p>

@@ -381,6 +381,34 @@
     }
   }
 
+  // 展示タイム (server version 2+). quiet: report only in the tenji card
+  async function fetchTenji() {
+    const race = readForm();
+    const jcd = venueCode(race.venue), rno = race.raceNo;
+    const hd = $("#selDate")?.value || todayStr();
+    const msg = $("#tenjiMsg");
+    if (!jcd || !rno) { msg.textContent = "先にレース場とRを選んでください。"; return false; }
+    msg.textContent = "取り込み中…";
+    try {
+      const j = await (await fetch(`${serverUrl}?jcd=${jcd}&rno=${rno}&hd=${hd}&type=tenji`)).json();
+      if (j.ok && !j.tenji) {
+        msg.textContent = "サーバーのプログラムが古いままです。「使い方」タブからコピーし直して、Cloudflareに貼り付けて「デプロイ」してください。";
+        return false;
+      }
+      if (!j.ok) { msg.textContent = j.error || "取り込めませんでした。"; return false; }
+      for (let b = 1; b <= 6; b++) {
+        const inp = $(`#tenjiCard input[data-c="${b}"]`);
+        if (inp) inp.value = j.tenji[b] ?? "";
+      }
+      msg.innerHTML = '<span class="hit">取り込みました</span>';
+      render();
+      return true;
+    } catch {
+      msg.textContent = "取り込めませんでした。電波か、サーバーのアドレスを確認してください。";
+      return false;
+    }
+  }
+
   async function saveServer() {
     const msg = $("#serverMsg");
     let u = $("#serverUrl").value.trim().replace(/\/+$/, "");
@@ -414,8 +442,9 @@
   // odds card: link to the official odds page for the race in the form
   function renderOddsCard() {
     $("#btnFetchOdds").hidden = !serverUrl;
+    $("#btnFetchTenji").hidden = !serverUrl;
     $("#oddsHelp").textContent = serverUrl
-      ? "ボタンを押すと、下の「おすすめ買い目」にオッズと「買い」「見送り」が出ます。"
+      ? "ボタンを押すと、展示タイムとオッズが入り、下の「おすすめ買い目」に「買い」「見送り」が出ます。"
       : "オッズを見たら、下の「おすすめ買い目」の表にある「オッズ」の欄に数字を入れてください。";
     const race = readForm();
     const vc = venueCode(race.venue), rno = race.raceNo;
@@ -612,7 +641,8 @@
     $("#tab-predict").addEventListener("click", e => {
       const pt = e.target.closest("[data-points]");
       if (pt) { pref.points = +pt.dataset.points; save(STORE_PREF, pref); render(); }
-      if (e.target.id === "btnFetchOdds") fetchOdds();
+      if (e.target.id === "btnFetchOdds") { fetchTenji().finally(fetchOdds); }
+      if (e.target.id === "btnFetchTenji") fetchTenji();
       if (e.target.id === "btnOddsClear") { odds = null; save(STORE_ODDS, null); render(); }
       const md = e.target.closest("[data-mode]");
       if (md) { pref.mode = md.dataset.mode; save(STORE_PREF, pref); render(); }
