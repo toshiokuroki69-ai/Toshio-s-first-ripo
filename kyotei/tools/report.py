@@ -3,10 +3,12 @@
 
   python3 kyotei/tools/report.py --kind week  [--end 2026-12-06]   # the 7 days ending --end (Mon–Sun)
   python3 kyotei/tools/report.py --kind month [--end 2026-12-31]   # the month of --end, up to --end
+  python3 kyotei/tools/report.py --kind tune                         # re-tune the app's buying settings now
   python3 kyotei/tools/report.py --auto                              # what the nightly workflow runs
 
 --auto looks at the race day that just finished (JST, counting runs after midnight as the previous
-day) and makes a week report on Sundays and a month report on the last day of the month.
+day) and makes a week report on Sundays and, on the last day of the month, a month report plus a
+re-tuning of the app's buying settings (kyotei/data/settings.json, see tune.js).
 Reports go to kyotei/data/reports/ and are listed in reports/index.json for the app.
 """
 import argparse
@@ -68,9 +70,23 @@ def make(kind, end, cache):
           file=sys.stderr)
 
 
+def tune(cache):
+    """Re-tune the app's buying settings on every day with collected odds (see tune.js)."""
+    odds_dir = os.path.join(ROOT, "odds-history")
+    days = sorted(f[:8] for f in os.listdir(odds_dir) if f.endswith(".json")) if os.path.isdir(odds_dir) else []
+    if not days:
+        return
+    start, end = (dt.date(int(d[:4]), int(d[4:6]), int(d[6:])) for d in (days[0], days[-1]))
+    with tempfile.TemporaryDirectory() as tmp:
+        bt = os.path.join(tmp, "bt.json")
+        subprocess.run([sys.executable, os.path.join(HERE, "backtest_data.py"), "--start", start.isoformat(),
+                        "--end", end.isoformat(), "--cache", cache, "--out", bt], check=True)
+        subprocess.run(["node", os.path.join(HERE, "tune.js"), bt, os.path.join(ROOT, "data", "settings.json")], check=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--kind", choices=["week", "month"])
+    ap.add_argument("--kind", choices=["week", "month", "tune"])
     ap.add_argument("--end")
     ap.add_argument("--auto", action="store_true")
     ap.add_argument("--cache", default=os.environ.get("KYOTEI_CACHE", ".kyotei-cache"))
@@ -81,6 +97,10 @@ def main():
             make("week", day, a.cache)
         if (day + dt.timedelta(days=1)).day == 1:
             make("month", day, a.cache)
+            tune(a.cache)
+        return
+    if a.kind == "tune":
+        tune(a.cache)
         return
     end = dt.date.fromisoformat(a.end) if a.end else (dt.datetime.now(JST) - dt.timedelta(hours=6)).date()
     make(a.kind, end, a.cache)

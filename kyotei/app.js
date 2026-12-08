@@ -56,7 +56,9 @@
   if (pref.mode === "value") pref.mode = "normal";
 
   // ---------------- 3連単 odds typed in by the user (only for the shown picks) ----------------
-  const BUY_EV = 1.2; // 「買い」when probability × odds is at least this (= odds ≥ 必要オッズ × 1.2)
+  // Buying settings tuned monthly by tools/tune.js (data/settings.json); these are the fallbacks.
+  let tuned = { weight: M.DEFAULTS.weight, venueK: M.DEFAULTS.venueK, points: M.DEFAULTS.points, evTh: 1.2, version: 0 };
+  // 「買い」when probability × odds ≥ tuned.evTh (= odds ≥ 必要オッズ × evTh)
   let odds = load(STORE_ODDS, null); // { jcd, rno, hd, v: { "1-2-3": 7.4, ... } }
 
   // odds that belong to the race currently in the form
@@ -70,7 +72,7 @@
     if (value > 0) odds.v[combo] = value; else delete odds.v[combo];
     save(STORE_ODDS, odds);
   }
-  const judge = (p, o) => (!o ? "" : p * o >= BUY_EV ? "買い" : "見送り");
+  const judge = (p, o) => (!o ? "" : p * o >= tuned.evTh ? "買い" : "見送り");
 
   // ---------------- input form ----------------
   function buildBoats() {
@@ -146,6 +148,26 @@
     if (m && DB.racers?.[m[1]]) return m[1];
     const hits = DB.nameIndex.get(normName(v));
     return hits && hits.length === 1 ? hits[0] : null;
+  }
+
+  // monthly-tuned settings: adopt them when a new version arrives (the user can still change them after)
+  async function loadSettings() {
+    try {
+      const res = await fetch("data/settings.json", { cache: "no-cache" });
+      if (!res.ok) return;
+      const st = await res.json();
+      tuned = { ...tuned, ...st };
+      if ((pref.settingsVersion ?? 0) !== (st.version ?? 0)) {
+        pref.weight = tuned.weight;
+        pref.points = tuned.points;
+        pref.settingsVersion = st.version ?? 0;
+        save(STORE_PREF, pref);
+        $("#weight").value = pref.weight;
+        $("#weightVal").textContent = pref.weight + "%";
+      }
+      $("#btnWeightReset").textContent = `${tuned.weight}%に戻す`;
+      render();
+    } catch { /* keep the built-in defaults */ }
   }
 
   async function loadData() {
@@ -283,7 +305,7 @@
     save(STORE_DRAFT, race);
     const vc = venueCode(race.venue);
     const venueIn = vc && DB.venues?.[vc] ? DB.venues[vc][2] : null;
-    const r = predict(race, pref.weight, { venueIn });
+    const r = predict(race, pref.weight, { venueIn, venueK: tuned.venueK });
     last = { race, r };
 
     const nigashiNote = r.nigashi >= 65 ? "高い：イン信頼度UP" : r.nigashi < 50 ? "低い：イン不信" : "標準的";
@@ -344,7 +366,7 @@
         <table class="picks"><thead><tr><th>買い目</th><th>必要オッズ</th><th>オッズ</th><th>判定</th></tr></thead>
           <tbody>${rows}</tbody></table>
         <p class="hint">${picks.length}点のどれかが当たる確率は合わせて ${pct(cum, 0)} です。</p>
-        <p class="hint"><b>使い方：</b>公式サイトでオッズを見て、「オッズ」の欄に入れてください。オッズが必要オッズの1.2倍以上なら「買い」、それより低ければ「見送り」と出ます。</p>
+        <p class="hint"><b>使い方：</b>公式サイトでオッズを見て、「オッズ」の欄に入れてください。オッズが必要オッズの${tuned.evTh.toFixed(1)}倍以上なら「買い」、それより低ければ「見送り」と出ます。</p>
         ${od && Object.keys(od.v).length ? '<button class="chip" id="btnOddsClear" type="button">入れたオッズを全部消す</button>' : ""}
       </div>
 
@@ -494,7 +516,10 @@
         <p class="hint">確定オッズで「買い」を判定し、実際の配当で計算（実際は締切前のオッズで判定するので、少し有利な条件です）。</p>
       </div>`;
     };
-    box.innerHTML = items.map(card).join("");
+    const tuneCard = tuned.checked ? `<div class="card"><h2>自動調整</h2>
+      <p style="margin-top:0">${esc(tuned.note || "")}</p>
+      <p class="hint">今の設定：上位${tuned.points}点・期待値${tuned.evTh.toFixed(1)}以上で「買い」・重視度${tuned.weight}%。毎月末に、集めたオッズで見直します（${esc(tuned.checked)} 確認${tuned.updated ? `・${esc(tuned.updated)} 変更` : ""}）。</p></div>` : "";
+    box.innerHTML = tuneCard + items.map(card).join("");
   }
 
   function renderHistory() {
@@ -647,7 +672,7 @@
       const md = e.target.closest("[data-mode]");
       if (md) { pref.mode = md.dataset.mode; save(STORE_PREF, pref); render(); }
       if (e.target.id === "btnWeightReset") {
-        pref.weight = M.DEFAULTS.weight;
+        pref.weight = tuned.weight;
         $("#weight").value = pref.weight;
         $("#weightVal").textContent = pref.weight + "%";
         save(STORE_PREF, pref); render();
@@ -681,6 +706,7 @@
     });
     render();
     renderOddsCard();
+    loadSettings();
     loadData();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   }
