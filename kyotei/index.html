@@ -58,7 +58,7 @@
     <datalist id="racerList"></datalist>
 
     <div class="card" id="tenjiCard">
-      <h2>展示タイム</h2>
+      <h2>展示タイム・風・波</h2>
       <div class="tenji-row">
         <label><span class="num sm n1">1</span><input type="number" inputmode="decimal" step="any" data-c="1" data-k="tenji" placeholder="6.75"></label>
         <label><span class="num sm n2">2</span><input type="number" inputmode="decimal" step="any" data-c="2" data-k="tenji" placeholder="6.75"></label>
@@ -67,10 +67,14 @@
         <label><span class="num sm n5">5</span><input type="number" inputmode="decimal" step="any" data-c="5" data-k="tenji" placeholder="6.75"></label>
         <label><span class="num sm n6">6</span><input type="number" inputmode="decimal" step="any" data-c="6" data-k="tenji" placeholder="6.75"></label>
       </div>
-      <button id="btnFetchTenji" class="primary" type="button" hidden style="margin-top:10px">展示タイムを取り込む</button>
+      <div class="tenji-row" style="margin-top:8px">
+        <label>風速<input type="number" inputmode="decimal" step="any" data-c="0" data-k="wind" id="inWind" placeholder="m"></label>
+        <label>波高<input type="number" inputmode="decimal" step="any" data-c="0" data-k="wave" id="inWave" placeholder="cm"></label>
+      </div>
+      <button id="btnFetchTenji" class="primary" type="button" hidden style="margin-top:10px">展示タイムと風・波を取り込む</button>
       <p class="hint" id="tenjiMsg"></p>
       <a id="beforeLink" class="ghost link-btn" target="_blank" rel="noopener" hidden>公式の直前情報を開く ↗</a>
-      <p class="hint">レースの約10〜20分前に公式サイトの「直前情報」に出ます。4艇以上入れると予想に反映されます。</p>
+      <p class="hint">レースの約10〜20分前に公式サイトの「直前情報」に出ます。展示タイムは4艇以上入れると予想に反映されます。風が強いほど（2mを超えて1mごとに約1%）1号艇の確率を下げます。</p>
     </div>
 
     <div class="card" id="oddsCard">

@@ -201,3 +201,4 @@ select:disabled { opacity: .5; }
 .judge { font-weight: 800; white-space: nowrap; }
 .picks td, .picks th { white-space: nowrap; }
 .field-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); margin-top: 10px; }
+.tenji-row label { white-space: nowrap; }

@@ -1,9 +1,9 @@
 // 逃がし率ナビ — オッズ・展示タイム取り込み用の Cloudflare Worker（自分専用）
 // アプリのボタンが押されたときだけ、公式サイトのページを1回読みます。
 //   ?jcd=..&rno=..&hd=..            → 3連単オッズ（120通り）
-//   ?jcd=..&rno=..&hd=..&type=tenji → 展示タイム（6艇）
+//   ?jcd=..&rno=..&hd=..&type=tenji → 展示タイム（6艇）と風速・波高
 // 決まったページ（3連単オッズ・直前情報）しか読まず、決まったアプリからの呼び出しにしか答えません。
-// version 2
+// version 3（展示タイムと一緒に、風速・波高も返します）
 
 const APP_ORIGINS = ["https://toshiokuroki69-ai.github.io"];
 
@@ -70,7 +70,11 @@ async function tenji(jcd, rno, hd, cors) {
   if (!Object.keys(times).length) {
     return json({ ok: false, error: "展示タイムはまだ出ていません（レースの10〜20分前に出ます）" }, 404, cors);
   }
-  return json({ ok: true, jcd, rno: +rno, hd, at: Date.now(), tenji: times }, 200, cors);
+  // 水面気象情報（風速 m・波高 cm）
+  const wind = html.match(/is-wind">[\s\S]*?LabelData">\s*(\d+)m/);
+  const wave = html.match(/is-wave">[\s\S]*?LabelData">\s*(\d+)cm/);
+  return json({ ok: true, jcd, rno: +rno, hd, at: Date.now(), tenji: times,
+    wind: wind ? +wind[1] : null, wave: wave ? +wave[1] : null }, 200, cors);
 }
 
 function json(body, status, headers) {

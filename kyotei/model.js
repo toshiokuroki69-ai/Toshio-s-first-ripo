@@ -9,7 +9,10 @@
 
   // Tuned by tools/backtest.js on 2026-09〜11 (13,568 races): 重視度 20% and venueK 0.75 gave the most accurate
   // probabilities. venueK: how strongly the venue's in-course win rate moves lane 1.
-  const DEFAULTS = { weight: 20, venueK: 0.75, points: 6 };
+  // windK fitted on 2026-09〜11 (13,568 races): in races with 5m+ wind lane 1 won 50.6%; predicted 55.5% → 51.6%.
+  const DEFAULTS = { weight: 20, venueK: 0.75, points: 6, windK: 1, waveK: 0 };
+  // Weather: lane 1 loses windK points per m of wind above 2m and waveK points per cm of waves above 3cm
+  // (fitted by tools/fit_weather.js on past results).
 
   // 荒れ度 bands by the predicted lane-1 win probability (same cut-offs as the backtest)
   const BANDS = [
@@ -102,7 +105,11 @@
     const adjWall = wallGap > 0 ? -wallGap * 100 * 0.8 : 0;
     // venues differ a lot in how often the inside boat wins (e.g. 江戸川 vs 大村)
     const adjVenue = venueIn != null ? (venueIn - AVG.venueIn) * venueK : 0;
-    const p1 = clamp(base + adjST + adjMotor + adjWr + adjWall + adjTenji + adjVenue, 5, 92) / 100;
+    // wind and waves make the inside harder to hold (race.wind in m, race.wave in cm)
+    const windK = opts.windK ?? DEFAULTS.windK, waveK = opts.waveK ?? DEFAULTS.waveK;
+    const wind = Number.isFinite(race.wind) ? race.wind : null, wave = Number.isFinite(race.wave) ? race.wave : null;
+    const adjWeather = -(wind != null ? Math.max(0, wind - 2) * windK : 0) - (wave != null ? Math.max(0, wave - 3) * waveK : 0);
+    const p1 = clamp(base + adjST + adjMotor + adjWr + adjWall + adjTenji + adjVenue + adjWeather, 5, 92) / 100;
 
     // 2) split the non-escape share among lanes 2-6
     const attack = [0];
@@ -157,6 +164,7 @@
         ? { t: "good", s: `このレース場はインが強い（1コース1着率${venueIn.toFixed(0)}%）` }
         : { t: "bad", s: `このレース場はインが弱い（1コース1着率${venueIn.toFixed(0)}%）` });
     }
+    if (adjWeather <= -3) notes.push({ t: "bad", s: `風${wind ?? "?"}m・波${wave ?? "?"}cmで水面が荒れ気味 → インには不利` });
     if (tAvg != null) {
       if (td[0] >= 0.05) notes.push({ t: "good", s: "1号艇の展示タイムが平均より速い" });
       if (td[0] <= -0.05) notes.push({ t: "bad", s: "1号艇の展示タイムが平均より遅い" });
@@ -184,7 +192,7 @@
     // 穴目: the best combinations that do not have lane 1 winning
     const ana = tri.filter(x => x.c[0] !== 1);
 
-    return { p1, nige, nigashi, nigNat, local, venueIn, tenjiUsed: tAvg != null, win, tri, ana, exa, notes, verdict, weight };
+    return { p1, nige, nigashi, nigNat, local, venueIn, wind, wave, tenjiUsed: tAvg != null, win, tri, ana, exa, notes, verdict, weight };
   }
 
   const api = { AVG, BASE_WIN, BASE_PLACE, DEFAULTS, BANDS, band, clamp, mean, shrink, val, racerFields, predict };

@@ -30,7 +30,7 @@ function buildRace(r, useTenji) {
     if (useTenji && Number.isFinite(b.tenji)) f.tenji = b.tenji;
     return f;
   });
-  return { boats };
+  return { boats, wind: r.wind, wave: r.wave };
 }
 
 const races = data.races.map(r => ({ ...r, form: buildRace(r, true), formNoTenji: buildRace(r, false), train: r.date < SPLIT }));

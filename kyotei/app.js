@@ -57,7 +57,8 @@
 
   // ---------------- 3連単 odds typed in by the user (only for the shown picks) ----------------
   // Buying settings tuned monthly by tools/tune.js (data/settings.json); these are the fallbacks.
-  let tuned = { weight: M.DEFAULTS.weight, venueK: M.DEFAULTS.venueK, points: M.DEFAULTS.points, evTh: 1.2, version: 0 };
+  let tuned = { weight: M.DEFAULTS.weight, venueK: M.DEFAULTS.venueK, windK: M.DEFAULTS.windK, waveK: M.DEFAULTS.waveK,
+    points: M.DEFAULTS.points, evTh: 1.2, version: 0 };
   // 「買い」when probability × odds ≥ tuned.evTh (= odds ≥ 必要オッズ × evTh)
   let odds = load(STORE_ODDS, null); // { jcd, rno, hd, v: { "1-2-3": 7.4, ... } }
 
@@ -92,20 +93,23 @@
 
   function readForm() {
     const boats = [1, 2, 3, 4, 5, 6].map(() => ({}));
+    const race = {};
     document.querySelectorAll(FORM_INPUTS).forEach(inp => {
+      if (inp.dataset.c === "0") { const v = parseFloat(inp.value); if (Number.isFinite(v)) race[inp.dataset.k] = v; return; }
       const b = boats[+inp.dataset.c - 1], k = inp.dataset.k;
       if (k === "name") { b.name = inp.value.trim(); if (inp.dataset.toban) b.toban = inp.dataset.toban; return; }
       const v = parseFloat(inp.value);
       if (Number.isFinite(v)) b[k] = v;
     });
     document.querySelectorAll("[data-note]").forEach(el => { boats[+el.dataset.note - 1].note = el.textContent; });
-    return { venue: $("#venue").value.trim(), raceNo: parseInt($("#raceNo").value, 10) || null, boats };
+    return { venue: $("#venue").value.trim(), raceNo: parseInt($("#raceNo").value, 10) || null, boats, ...race };
   }
 
   function fillForm(d) {
     $("#venue").value = d?.venue ?? "";
     $("#raceNo").value = d?.raceNo ?? "";
     document.querySelectorAll(FORM_INPUTS).forEach(inp => {
+      if (inp.dataset.c === "0") { inp.value = d?.[inp.dataset.k] ?? ""; return; }
       const b = d?.boats?.[+inp.dataset.c - 1];
       inp.value = b?.[inp.dataset.k] ?? "";
       if (inp.dataset.k === "name") inp.dataset.toban = b?.toban ?? "";
@@ -305,7 +309,7 @@
     save(STORE_DRAFT, race);
     const vc = venueCode(race.venue);
     const venueIn = vc && DB.venues?.[vc] ? DB.venues[vc][2] : null;
-    const r = predict(race, pref.weight, { venueIn, venueK: tuned.venueK });
+    const r = predict(race, pref.weight, { venueIn, venueK: tuned.venueK, windK: tuned.windK, waveK: tuned.waveK });
     last = { race, r };
 
     const nigashiNote = r.nigashi >= 65 ? "高い：イン信頼度UP" : r.nigashi < 50 ? "低い：イン不信" : "標準的";
@@ -422,7 +426,13 @@
         const inp = $(`#tenjiCard input[data-c="${b}"]`);
         if (inp) inp.value = j.tenji[b] ?? "";
       }
-      msg.innerHTML = '<span class="hit">取り込みました</span>';
+      if ("wind" in j) {
+        $("#inWind").value = j.wind ?? "";
+        $("#inWave").value = j.wave ?? "";
+        msg.innerHTML = `<span class="hit">取り込みました</span>（風${j.wind ?? "?"}m・波${j.wave ?? "?"}cm）`;
+      } else {
+        msg.innerHTML = '<span class="hit">展示タイムを取り込みました</span>。風と波も取り込むには、サーバーのプログラムを新しくしてください（「使い方」タブからコピーして貼り替え）。';
+      }
       render();
       return true;
     } catch {

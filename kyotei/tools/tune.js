@@ -41,6 +41,7 @@ const races = data.races.filter(r => Array.isArray(r.odds) && r.odds.length === 
   ...r,
   om: Object.fromEntries(ODDS_ORDER.map((c, i) => [c, r.odds[i]])),
   form: {
+    wind: r.wind, wave: r.wave,
     boats: r.boats.map((b, i) => {
       const row = data.racers[b.toban];
       const f = row ? M.racerFields(row, i + 1, data.local[b.toban]?.[r.venue], "x") : {};

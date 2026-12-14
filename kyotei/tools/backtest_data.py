@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +31,10 @@ def parse_extra(raw):
             continue
         m = bd.RACE_HEAD.match(line)
         if m:
-            cur = {"tenji": {}, "course": {}, "tri": None, "pay": None, "absent": False}
+            cur = {"tenji": {}, "course": {}, "tri": None, "pay": None, "absent": False, "wind": None, "wave": None}
+            w = re.search(r"風\s+\S+\s+(\d+)m\s+波\s+(\d+)cm", unicodedata.normalize("NFKC", line))
+            if w:
+                cur["wind"], cur["wave"] = int(w.group(1)), int(w.group(2))
             out[(venue, int(m.group(1)))] = cur
             continue
         if cur is None:
@@ -127,6 +131,7 @@ def main():
                         "boats": [{"toban": b["toban"], "wr": b["wr"], "motor": b["motor2"],
                                    "tenji": x["tenji"].get(b["boat"])} for b in r["boats"]],
                         "waku": all(x["course"].get(i) == i for i in range(1, 7)),
+                        "wind": x["wind"], "wave": x["wave"],
                         "tri": x["tri"], "pay": x["pay"],
                         "odds": day_odds.get(f"{v['code']}-{r['no']}"),
                     })
