@@ -6,7 +6,9 @@ opens each race's 3連単 odds page once, waiting --wait seconds between pages (
 and saves the 120 odds per race to kyotei/odds-history/YYYYMMDD.json for the backtest.
 
 Usage: python3 kyotei/tools/collect_odds.py [--date 2026-12-01] [--wait 5]
-       (default date: today in JST; also fills in yesterday if that day is missing)
+       (default: every day of the last two weeks whose races are over but whose final odds are missing,
+        newest first, at most 3 days per run. Scheduled runs can start hours late, so a run never saves
+        a day before 23:00 JST of that day, and days saved earlier without the "final" mark are redone.)
 """
 import argparse
 import datetime as dt
@@ -37,12 +39,27 @@ def fetch_page(url):
     return None
 
 
-def collect(day, wait):
+def day_over(day, now):
+    """True once all of the day's races are over (the last night races end before 23:00 JST)."""
+    return now >= dt.datetime.combine(day, dt.time(23, 0), tzinfo=bd.JST)
+
+
+def load_day(day):
     path = os.path.join(OUT, f"{day:%Y%m%d}.json")
-    done = {}
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            done = json.load(f).get("races", {})
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def collect(day, wait):
+    """Fetch the final odds of every race of a finished day (refetching a day saved before it was over)."""
+    now = dt.datetime.now(bd.JST)
+    if not day_over(day, now):
+        print(f"{day}: races are not over yet, skipped", file=sys.stderr)
+        return 0
+    old = load_day(day)
+    done = old.get("races", {}) if old.get("final") else {}  # odds saved before the day ended are not final
     raw = bd.get_day_file("B", day, None)
     if raw is None:
         print(f"{day}: no program", file=sys.stderr)
@@ -62,25 +79,37 @@ def collect(day, wait):
         # same order as the page: row by row, columns = 1着 1..6 (see model.js / odds-worker.js)
         done[f"{v}-{n}"] = [float(re.sub(r"[^0-9.]", "", c) or 0) for c in cells]
     os.makedirs(OUT, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump({"date": day.isoformat(), "order": "row-major, columns = 1着 1..6", "races": done},
-                  f, separators=(",", ":"))
-    print(f"{day}: saved {len(done)} races", file=sys.stderr)
+    with open(os.path.join(OUT, f"{day:%Y%m%d}.json"), "w", encoding="utf-8") as f:
+        json.dump({"date": day.isoformat(), "final": True, "expected": len(races),
+                   "collected": dt.datetime.now(bd.JST).strftime("%Y-%m-%d %H:%M"),
+                   "order": "row-major, columns = 1着 1..6", "races": done}, f, separators=(",", ":"))
+    print(f"{day}: saved {len(done)} of {len(races)} races", file=sys.stderr)
     return len(done)
+
+
+def needs_work(day):
+    d = load_day(day)
+    if not d.get("final"):
+        return True
+    return len(d.get("races", {})) < d.get("expected", 0) - 3  # a few races may be cancelled
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", help="YYYY-MM-DD (default: today in JST, plus yesterday if missing)")
+    ap.add_argument("--date", help="YYYY-MM-DD (default: every finished day of the last --days days that lacks final odds)")
+    ap.add_argument("--days", type=int, default=14, help="how far back to repair missing or non-final days")
+    ap.add_argument("--max-days", type=int, default=3, help="at most this many days per run (keeps each run short)")
     ap.add_argument("--wait", type=float, default=5.0, help="seconds between pages")
     a = ap.parse_args()
     if a.date:
-        days = [dt.date.fromisoformat(a.date)]
-    else:
-        today = dt.datetime.now(bd.JST).date()
-        y = today - dt.timedelta(days=1)
-        days = ([y] if not os.path.exists(os.path.join(OUT, f"{y:%Y%m%d}.json")) else []) + [today]
-    for d in days:
+        collect(dt.date.fromisoformat(a.date), a.wait)
+        return
+    now = dt.datetime.now(bd.JST)
+    days = [now.date() - dt.timedelta(days=i) for i in range(a.days, -1, -1)]
+    todo = [d for d in days if day_over(d, now) and needs_work(d)]
+    todo = sorted(todo, reverse=True)[:a.max_days]  # newest first, so the latest day is never left behind
+    print(f"days to collect: {[str(d) for d in todo]}", file=sys.stderr)
+    for d in todo:
         collect(d, a.wait)
 
 

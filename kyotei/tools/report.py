@@ -84,6 +84,23 @@ def tune(cache):
         subprocess.run(["node", os.path.join(HERE, "tune.js"), bt, os.path.join(ROOT, "data", "settings.json")], check=True)
 
 
+def have_report(kind, start):
+    path = os.path.join(RDIR, f"{kind}-{start:%Y%m%d}.json")
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8") as f:
+        return json.load(f).get("racesWithOdds", 0) > 0
+
+
+def odds_final(day):
+    """Wait to report until the day's final odds have been collected."""
+    path = os.path.join(ROOT, "odds-history", f"{day:%Y%m%d}.json")
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8") as f:
+        return bool(json.load(f).get("final"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--kind", choices=["week", "month", "tune"])
@@ -92,12 +109,17 @@ def main():
     ap.add_argument("--cache", default=os.environ.get("KYOTEI_CACHE", ".kyotei-cache"))
     a = ap.parse_args()
     if a.auto:
-        day = (dt.datetime.now(JST) - dt.timedelta(hours=6)).date()  # a run at 0:30 belongs to the previous race day
-        if day.weekday() == 6:
-            make("week", day, a.cache)
-        if (day + dt.timedelta(days=1)).day == 1:
-            make("month", day, a.cache)
-            tune(a.cache)
+        # scheduled runs can be hours late: look at the last few finished days and make any report that is due
+        # but missing (or was made without data). A day is finished after 23:00 JST.
+        now = dt.datetime.now(JST)
+        last = now.date() if now.hour >= 23 else now.date() - dt.timedelta(days=1)
+        for i in range(14, -1, -1):
+            day = last - dt.timedelta(days=i)
+            if day.weekday() == 6 and not have_report("week", day - dt.timedelta(days=6)) and odds_final(day):
+                make("week", day, a.cache)
+            if (day + dt.timedelta(days=1)).day == 1 and not have_report("month", day.replace(day=1)) and odds_final(day):
+                make("month", day, a.cache)
+                tune(a.cache)
         return
     if a.kind == "tune":
         tune(a.cache)

@@ -2,8 +2,11 @@ name: 競艇オッズ収集
 
 on:
   schedule:
-    # JST 23:41 (UTC 14:41): after the last night race, collect that day's final 3連単 odds
-    - cron: "41 14 * * *"
+    # GitHub can start scheduled runs hours late, so try several times a day. Each run only collects days
+    # whose races are over (after 23:00 JST) and that still lack final odds, so extra runs cost nothing.
+    - cron: "41 14 * * *"   # JST 23:41
+    - cron: "17 18 * * *"   # JST 03:17
+    - cron: "17 0 * * *"    # JST 09:17
   workflow_dispatch:
 
 permissions:
@@ -26,7 +29,7 @@ jobs:
 
       - run: pip install lhafile
 
-      # one page every 5 seconds, about 140 pages a night
+      # one page every 5 seconds, about 140 pages a day, at most 3 days per run
       - name: Collect odds
         run: python3 kyotei/tools/collect_odds.py --wait 5
 

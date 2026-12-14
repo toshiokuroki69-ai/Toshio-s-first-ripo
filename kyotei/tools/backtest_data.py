@@ -113,7 +113,8 @@ def main():
             day_odds = {}
             if os.path.exists(odds_path):
                 with open(odds_path, encoding="utf-8") as f:
-                    day_odds = json.load(f).get("races", {})
+                    od = json.load(f)
+                day_odds = od.get("races", {}) if od.get("final") else {}  # only odds saved after the day ended
             for v in bd.parse_program(braw):
                 for r in v["races"]:
                     x = extra.get((v["code"], r["no"]))
