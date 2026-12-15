@@ -201,7 +201,7 @@ const withOdds = races.filter(r => Array.isArray(r.odds) && r.odds.length === 12
 if (withOdds.length) {
   console.log(`\n== 「買い」だけ買った場合（最終オッズあり ${withOdds.length}R・選んだ設定）`);
   out.value = [];
-  for (const n of [6, 10, 20, 120]) for (const th of [1.0, 1.2, 1.5]) {
+  for (const n of [3, 4, 6, 8, 10, 20, 120]) for (const th of [1.0, 1.2, 1.5, 2.0]) {
     let cost = 0, ret = 0, hit = 0, raced = 0, bets = 0;
     for (const r of withOdds) {
       const om = Object.fromEntries(ODDS_ORDER.map((c, i) => [c, r.odds[i]]));

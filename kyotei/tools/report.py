@@ -23,8 +23,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RDIR = os.path.join(ROOT, "data", "reports")
 JST = dt.timezone(dt.timedelta(hours=9))
-POINTS = [6, 10]
-THS = [1.0, 1.2, 1.5]
+POINTS = [3, 4, 6, 8, 10]
+THS = [1.0, 1.2, 1.5, 2.0]
 
 
 def make(kind, end, cache):
@@ -52,21 +52,28 @@ def make(kind, end, cache):
     }
     os.makedirs(RDIR, exist_ok=True)
     name = f"{kind}-{start:%Y%m%d}.json"
-    with open(os.path.join(RDIR, name), "w", encoding="utf-8") as f:
-        json.dump(rep, f, ensure_ascii=False, separators=(",", ":"))
     idx_path = os.path.join(RDIR, "index.json")
     idx = {"reports": []}
     if os.path.exists(idx_path):
         with open(idx_path, encoding="utf-8") as f:
             idx = json.load(f)
+    with open(os.path.join(RDIR, name), "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, separators=(",", ":"))
     idx["reports"] = [r for r in idx["reports"] if r["file"] != name]
-    best = next((v for v in rep["value"] if v["n"] == 6 and v["th"] == 1.2), None)
+    st = {}
+    sp = os.path.join(ROOT, "data", "settings.json")
+    if os.path.exists(sp):
+        with open(sp, encoding="utf-8") as f:
+            st = json.load(f)
+    rep["setting"] = {"points": st.get("points", 6), "evTh": st.get("evTh", 1.2)}
+    best = next((v for v in rep["value"] if v["n"] == rep["setting"]["points"] and v["th"] == rep["setting"]["evTh"]), None) \
+        or next((v for v in rep["value"] if v["n"] == 6 and v["th"] == 1.2), None)
     idx["reports"].append({"file": name, "kind": kind, "label": rep["label"], "end": rep["end"],
                            "roi": best["roi"] if best else None, "hit": best["hit"] if best else None})
     idx["reports"].sort(key=lambda r: (r["end"], r["kind"]), reverse=True)
     with open(idx_path, "w", encoding="utf-8") as f:
         json.dump(idx, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{kind} report {rep['label']}: {rep['racesWithOdds']} races with odds, 6点・1.2 = {best['roi'] if best else None}",
+    print(f"{kind} report {rep['label']}: {rep['racesWithOdds']} races with odds, setting = {best['roi'] if best else None}",
           file=sys.stderr)
 
 

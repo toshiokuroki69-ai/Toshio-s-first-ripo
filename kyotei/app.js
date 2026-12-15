@@ -509,13 +509,13 @@
       fetch(`data/reports/${r.file}`, { cache: "no-cache" }).then(x => x.json()).catch(() => null)));
     const card = rep => {
       if (!rep) return "";
-      const main = rep.value.find(v => v.n === 6 && v.th === 1.2);
+      const main = rep.value.find(v => v.n === tuned.points && v.th === tuned.evTh) || rep.value.find(v => v.n === 6 && v.th === 1.2);
       const plain6 = rep.plain.find(v => v.n === 6);
-      const rows = rep.value.map(v => `<tr><td>上位${v.n}点・${v.th.toFixed(1)}以上</td><td>${v.raced}R</td><td>${v.hit}</td><td>${pct(v.roi, 0)}</td></tr>`).join("");
+      const rows = rep.value.filter(v => [6, 10].includes(v.n) && [1.0, 1.2, 1.5].includes(v.th)).map(v => `<tr><td>上位${v.n}点・${v.th.toFixed(1)}以上</td><td>${v.raced}R</td><td>${v.hit}</td><td>${pct(v.roi, 0)}</td></tr>`).join("");
       return `<div class="card">
         <h2>${rep.kind === "week" ? "週間" : "月間"}レポート ${esc(rep.label)}</h2>
         <div class="summary">
-          <div class="stat"><div class="lab">「買い」だけ（アプリの設定）</div><div class="val">${main ? pct(main.roi, 0) : "—"}</div>
+          <div class="stat"><div class="lab">「買い」だけ（${main ? `上位${main.n}点・${main.th.toFixed(1)}倍以上` : "アプリの設定"}）</div><div class="val">${main ? pct(main.roi, 0) : "—"}</div>
             <div class="sub">${main ? `${main.raced}レース・${main.bets}点・的中${main.hit}回` : "オッズのデータなし"}</div></div>
           <div class="stat"><div class="lab">参考：オッズを見ずに6点</div><div class="val">${plain6 ? pct(plain6.roi, 0) : "—"}</div>
             <div class="sub">${plain6 ? `${plain6.races}レース・的中${plain6.hit}回` : ""}</div></div>
