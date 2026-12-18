@@ -21,9 +21,10 @@ const cur = {
   points: current?.points ?? M.DEFAULTS.points, evTh: current?.evTh ?? 1.2,
 };
 
-const MIN_RACES = 2000;      // do not tune on less data than this
-const MIN_TRAIN_HITS = 40;   // a setting must have hit at least this often to be considered
-const MIN_VALID_HITS = 15;
+const MIN_RACES = 20000;     // do not tune on less data than this (about 4〜5 months; below this the
+                             // return rate of a setting still swings by more than ±10 points)
+const MIN_TRAIN_HITS = 150;  // a setting must have hit at least this often to be considered
+const MIN_VALID_HITS = 60;
 const MARGIN = 0.02;         // must beat the current setting by 2 points on the check period
 
 const ODDS_ORDER = (() => {
@@ -58,7 +59,7 @@ const base = {
   period: races.length ? `${races[0].date}〜${races[races.length - 1].date}` : "", races: races.length,
 };
 if (races.length < MIN_RACES) {
-  base.note = `データが${races.length}レースで、まだ少ないため設定は変えていません（${MIN_RACES}レースから調整します）。`;
+  base.note = `データが${races.length}レースで、まだ少ないため設定は変えていません（${MIN_RACES.toLocaleString()}レース、4〜5か月分たまってから調整します）。`;
   fs.writeFileSync(outPath, JSON.stringify(base, null, 1));
   console.log(base.note);
   process.exit(0);
