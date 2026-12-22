@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>せどりリサーチ</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="せどりリサーチ">
+<meta name="theme-color" content="#11402b">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>せどりリサーチ</h1>
+  <nav role="tablist">
+    <button role="tab" data-tab="found" aria-selected="true">候補</button>
+    <button role="tab" data-tab="watch" aria-selected="false">商品</button>
+    <button role="tab" data-tab="test" aria-selected="false">検証</button>
+    <button role="tab" data-tab="calc" aria-selected="false">計算</button>
+    <button role="tab" data-tab="setup" aria-selected="false">設定</button>
+  </nav>
+</header>
+<main>
+  <div class="card banner" id="demo" hidden><b>見本を表示しています。</b>商品も価格も架空です。「設定」でサーバーをつなぐと、登録した商品の結果に変わります。</div>
+  <p class="msg err" id="msg" role="alert"></p>
+
+  <section id="found">
+    <button class="btn main" id="scan">今すぐ調べる</button>
+    <p class="dim" id="scanInfo" role="status"></p>
+    <div id="rows"></div>
+  </section>
+
+  <section id="watch" hidden>
+    <form class="card" id="itemForm">
+      <h2>商品を登録・更新</h2>
+      <div class="grid">
+        <label class="wide">JANコード（バーコードの数字）<input name="jan" inputmode="numeric" required autocomplete="off"></label>
+        <label class="wide">商品名<input name="name" maxlength="100" autocomplete="off"></label>
+        <label>Amazonの販売価格（円）<input name="price" type="number" inputmode="numeric" min="0"></label>
+        <label>販売手数料（%）<input name="feeRate" type="number" inputmode="decimal" min="0" max="50" step="0.1"></label>
+        <label>FBA配送手数料（円）<input name="fba" type="number" inputmode="numeric" min="0"></label>
+        <label>ASIN（なくてもよい）<input name="asin" maxlength="10" autocapitalize="characters" autocomplete="off"></label>
+      </div>
+      <button class="btn main">保存する</button>
+      <p class="dim">手数料はAmazonの料金シミュレーターで確かめてください。同じJANコードで保存すると上書きします。</p>
+    </form>
+    <div id="items"></div>
+  </section>
+
+  <section id="test" hidden>
+    <div class="card" id="testSum"></div>
+    <div id="tests"></div>
+  </section>
+
+  <section id="calc" hidden>
+    <form class="card" id="calcForm">
+      <h2>利益をその場で計算</h2>
+      <div class="grid">
+        <label>楽天の価格（税込）<input name="buy" type="number" inputmode="numeric" min="0"></label>
+        <label>ポイント倍率<input name="mult" type="number" inputmode="decimal" min="1" value="1"></label>
+        <label>Amazonの販売価格<input name="price" type="number" inputmode="numeric" min="0"></label>
+        <label>販売手数料（%）<input name="feeRate" type="number" inputmode="decimal" min="0" step="0.1" value="10"></label>
+        <label>FBA配送手数料（円）<input name="fba" type="number" inputmode="numeric" min="0" value="400"></label>
+        <label class="check"><input name="free" type="checkbox" checked>送料込み</label>
+      </div>
+      <p class="dim">手数料の初期値は仮の数字です。商品に合わせて直してください。</p>
+    </form>
+    <div class="card" id="calcOut"></div>
+  </section>
+
+  <section id="setup" hidden>
+    <form class="card" id="serverForm">
+      <h2>サーバーにつなぐ</h2>
+      <label>サーバーのアドレス<input name="url" type="url" placeholder="https://sedori.〇〇.workers.dev" required autocomplete="off"></label>
+      <label style="margin:10px 0">合言葉（PASSCODE）<input name="pass" type="password" required autocomplete="off"></label>
+      <button class="btn main">保存してつなぐ</button>
+      <p class="dim">このスマホのブラウザにだけ保存します。</p>
+    </form>
+    <form class="card" id="setForm">
+      <h2>計算の条件</h2>
+      <div class="grid">
+        <label>「送料別」の送料（円）<input name="shipIn" type="number" inputmode="numeric" min="0"></label>
+        <label>納品送料など（円/個）<input name="inbound" type="number" inputmode="numeric" min="0"></label>
+        <label>値下がりの見込み（%）<input name="drop" type="number" inputmode="decimal" min="0" max="100"></label>
+        <label>楽天の基本ポイント（%）<input name="pointRate" type="number" inputmode="decimal" min="0" step="0.1"></label>
+        <label>候補にする最低利益（円）<input name="minProfit" type="number" inputmode="numeric" min="0"></label>
+        <label>候補にする最低利益率（%）<input name="minRoi" type="number" inputmode="decimal" min="0"></label>
+      </div>
+      <button class="btn main">条件を保存</button>
+    </form>
+    <div class="card">
+      <h2>最初の準備</h2>
+      <ol>
+        <li>楽天ウェブサービスでアプリを登録し、アプリIDとアクセスキーを取ります。サイトのURLは <code>https://toshiokuroki69-ai.github.io</code> にします。</li>
+        <li>Cloudflareで新しいWorkerを作り、下のボタンでコピーしたプログラムを貼り付けて公開します。</li>
+        <li>KVを1つ作り、<code>SEDORI</code> という名前でWorkerにつなぎます。</li>
+        <li>Workerのシークレットに <code>PASSCODE</code>（自分で決めた12文字以上）、<code>RAKUTEN_APP_ID</code>、<code>RAKUTEN_ACCESS_KEY</code> を入れます。</li>
+        <li>毎日自動で動かすには、WorkerのCronトリガーに <code>7 22 * * *</code>（日本時間の朝7:07）を入れます。</li>
+        <li>任意：スマホ通知は、ntfyアプリで推測されにくい名前を購読し、同じ名前を <code>NTFY_TOPIC</code> に入れます。</li>
+        <li>任意：Amazonの価格も自動にするには、有料のKeepa APIのキーを <code>KEEPA_KEY</code> に入れます。</li>
+      </ol>
+      <button class="btn" id="copy">サーバー用のプログラムをコピー</button>
+      <p class="dim" id="copyMsg" role="status"></p>
+    </div>
+    <div class="card">
+      <h2>仕入れる前に</h2>
+      <p class="dim">このツールは探して計算するだけで、購入はしません。楽天とショップの規約、Amazonの出品制限、同じ商品か（型番・個数・新品か）は、買う前に自分で確かめてください。返品・保管料・税金・Amazonの月額料金は計算に入っていません。</p>
+    </div>
+  </section>
+</main>
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

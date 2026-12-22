@@ -90,3 +90,14 @@ python3 kyotei/tools/backtest_data.py --start 2026-09-01 --end 2026-11-30 --cach
 node kyotei/tools/fit_model.js bt.json --out kyotei/coef.js
 node kyotei/tools/backtest.js bt-other.json --app-json kyotei/data/backtest.json
 ```
+
+# せどりリサーチ（試作） — `sedori/`
+
+登録した商品（JANコード）を楽天市場で探し、Amazonで売った場合の見込み利益を計算するツールです。購入はしません。
+
+- サーバーをつなぐ前は、架空の見本データと「計算」タブを試せます
+- 自分用の Cloudflare Worker（`sedori/worker/worker.js`。設定方法はアプリの「設定」タブ）が毎日楽天を調べ、新しい候補の件数を通知します
+- 商品リスト・結果・APIキーは Worker 側に置き、公開リポジトリには保存しません
+- Amazonの価格は手入力です。有料の Keepa API のキーを入れると自動になります
+- 候補は「買ったつもり」で記録し、2週間後の価格で利益を計算し直します（「検証」タブ）
+- テスト：`node sedori/tools/test.js`
