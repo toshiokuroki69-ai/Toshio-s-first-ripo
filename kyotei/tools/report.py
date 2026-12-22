@@ -99,13 +99,16 @@ def have_report(kind, start):
         return json.load(f).get("racesWithOdds", 0) > 0
 
 
-def odds_final(day):
-    """Wait to report until the day's final odds have been collected."""
-    path = os.path.join(ROOT, "odds-history", f"{day:%Y%m%d}.json")
-    if not os.path.exists(path):
-        return False
-    with open(path, encoding="utf-8") as f:
-        return bool(json.load(f).get("final"))
+def odds_complete(start, end):
+    """Report only once every day of the period has all its final odds (days are repaired newest first)."""
+    for i in range((end - start).days + 1):
+        path = os.path.join(ROOT, "odds-history", f"{start + dt.timedelta(days=i):%Y%m%d}.json")
+        if not os.path.exists(path):
+            return False
+        with open(path, encoding="utf-8") as f:
+            if not json.load(f).get("complete"):
+                return False
+    return True
 
 
 def main():
@@ -120,11 +123,12 @@ def main():
         # but missing (or was made without data). A day is finished after 23:00 JST.
         now = dt.datetime.now(JST)
         last = now.date() if now.hour >= 23 else now.date() - dt.timedelta(days=1)
-        for i in range(14, -1, -1):
+        for i in range(30, -1, -1):
             day = last - dt.timedelta(days=i)
-            if day.weekday() == 6 and not have_report("week", day - dt.timedelta(days=6)) and odds_final(day):
+            mon, first = day - dt.timedelta(days=6), day.replace(day=1)
+            if day.weekday() == 6 and not have_report("week", mon) and odds_complete(mon, day):
                 make("week", day, a.cache)
-            if (day + dt.timedelta(days=1)).day == 1 and not have_report("month", day.replace(day=1)) and odds_final(day):
+            if (day + dt.timedelta(days=1)).day == 1 and not have_report("month", first) and odds_complete(first, day):
                 make("month", day, a.cache)
                 tune(a.cache)
         return

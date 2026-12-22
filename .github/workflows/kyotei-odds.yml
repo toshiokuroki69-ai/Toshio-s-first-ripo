@@ -29,11 +29,12 @@ jobs:
 
       - run: pip install lhafile
 
-      # one page every 5 seconds, about 140 pages a day, at most 3 days per run
+      # one page every 5 seconds, about 140 pages a day, stopping after 50 minutes (the next run continues)
       - name: Collect odds
         run: python3 kyotei/tools/collect_odds.py --wait 5
 
       - name: Commit
+        if: always()   # keep whatever was collected even if the step above was cut short
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
