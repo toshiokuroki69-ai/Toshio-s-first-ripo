@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          # a run can wait an hour for the one before it, so start from the branch as it is now
+          ref: ${{ github.event.repository.default_branch || github.ref_name }}
 
       - uses: actions/setup-python@v5
         with:
@@ -46,5 +49,9 @@ jobs:
             echo "no changes"
           else
             git commit -m "Update kyotei data"
-            git push
+            for i in 1 2 3; do
+              git pull --rebase && git push && exit 0
+              sleep 10
+            done
+            exit 1
           fi
