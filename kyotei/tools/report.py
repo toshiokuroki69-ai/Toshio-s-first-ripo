@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Weekly / monthly 「買い」-only report from the collected final odds.
+"""Weekly / monthly report: how the app's picks did, at the official payouts.
 
   python3 kyotei/tools/report.py --kind week  [--end 2026-12-06]   # the 7 days ending --end (Mon–Sun)
   python3 kyotei/tools/report.py --kind month [--end 2026-12-31]   # the month of --end, up to --end
-  python3 kyotei/tools/report.py --kind tune                         # re-tune the app's buying settings now
+  python3 kyotei/tools/report.py --kind tune                         # check the 「買い」 judgement now (tune.js)
   python3 kyotei/tools/report.py --auto                              # what the nightly workflow runs
 
 --auto looks at the race day that just finished (JST, counting runs after midnight as the previous
 day) and makes a week report on Sundays and, on the last day of the month, a month report plus a
-re-tuning of the app's buying settings (kyotei/data/settings.json, see tune.js).
+check of the 「買い」 judgement (kyotei/data/settings.json, see tune.js).
 Reports go to kyotei/data/reports/ and are listed in reports/index.json for the app.
 """
 import argparse
@@ -23,8 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RDIR = os.path.join(ROOT, "data", "reports")
 JST = dt.timezone(dt.timedelta(hours=9))
-POINTS = [3, 4, 6, 8, 10]
-THS = [1.0, 1.2, 1.5, 2.0]
+POINTS = [3, 6, 10]
 
 
 def make(kind, end, cache):
@@ -33,21 +32,14 @@ def make(kind, end, cache):
         bt, out = os.path.join(tmp, "bt.json"), os.path.join(tmp, "out.json")
         subprocess.run([sys.executable, os.path.join(HERE, "backtest_data.py"), "--start", start.isoformat(),
                         "--end", end.isoformat(), "--cache", cache, "--out", bt], check=True)
-        subprocess.run(["node", os.path.join(HERE, "backtest.js"), bt, "--split", start.isoformat(), "--defaults",
-                        "--json", out], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["node", os.path.join(HERE, "backtest.js"), bt, "--json", out], check=True, stdout=subprocess.DEVNULL)
         with open(out, encoding="utf-8") as f:
             o = json.load(f)
-    value = [v for v in o.get("value", []) if v["n"] in POINTS and v["th"] in THS]
-    # reference: same races (those with odds), top N without looking at odds
-    plain = [{"n": r["n"], "races": r["races"], "hit": r["hit"], "cost": r["cost"], "ret": r["ret"], "roi": round(r["roi"], 4)}
-             for r in o.get("plainWithOdds", []) if r["n"] in POINTS]
     rep = {
         "kind": kind, "start": start.isoformat(), "end": end.isoformat(),
         "label": f"{start.month}/{start.day}〜{end.month}/{end.day}" if kind == "week" else f"{end.year}年{end.month}月",
-        "races": o["nTest"], "racesWithOdds": value[0]["races"] if value else 0,
-        "weight": o["chosen"]["weight"], "venueK": o["chosen"]["venueK"],
-        "value": [{k: (round(v[k], 4) if k == "roi" else v[k]) for k in ("n", "th", "raced", "bets", "hit", "cost", "ret", "roi")} for v in value],
-        "plain": plain,
+        "races": o["races"], "racesWithOdds": o["value"]["races"], "logLik": o["logLik"],
+        "plain": [x for x in o["plain"] if x["n"] in POINTS], "value": o["value"],
         "made": dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
     }
     os.makedirs(RDIR, exist_ok=True)
@@ -60,25 +52,16 @@ def make(kind, end, cache):
     with open(os.path.join(RDIR, name), "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, separators=(",", ":"))
     idx["reports"] = [r for r in idx["reports"] if r["file"] != name]
-    st = {}
-    sp = os.path.join(ROOT, "data", "settings.json")
-    if os.path.exists(sp):
-        with open(sp, encoding="utf-8") as f:
-            st = json.load(f)
-    rep["setting"] = {"points": st.get("points", 6), "evTh": st.get("evTh", 1.2)}
-    best = next((v for v in rep["value"] if v["n"] == rep["setting"]["points"] and v["th"] == rep["setting"]["evTh"]), None) \
-        or next((v for v in rep["value"] if v["n"] == 6 and v["th"] == 1.2), None)
-    idx["reports"].append({"file": name, "kind": kind, "label": rep["label"], "end": rep["end"],
-                           "roi": best["roi"] if best else None, "hit": best["hit"] if best else None})
+    top6 = next(x for x in rep["plain"] if x["n"] == 6)
+    idx["reports"].append({"file": name, "kind": kind, "label": rep["label"], "end": rep["end"], "roi": top6["roi"], "hit": top6["hit"]})
     idx["reports"].sort(key=lambda r: (r["end"], r["kind"]), reverse=True)
     with open(idx_path, "w", encoding="utf-8") as f:
         json.dump(idx, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{kind} report {rep['label']}: {rep['racesWithOdds']} races with odds, setting = {best['roi'] if best else None}",
-          file=sys.stderr)
+    print(f"{kind} report {rep['label']}: {rep['races']} races, top 6 = {top6['roi']}", file=sys.stderr)
 
 
 def tune(cache):
-    """Re-tune the app's buying settings on every day with collected odds (see tune.js)."""
+    """Check the 「買い」 judgement on every day with collected odds (see tune.js)."""
     odds_dir = os.path.join(ROOT, "odds-history")
     days = sorted(f[:8] for f in os.listdir(odds_dir) if f.endswith(".json")) if os.path.isdir(odds_dir) else []
     if not days:

@@ -40,7 +40,7 @@
 
   const STORE_DRAFT = "kyotei-draft-v1";
   const STORE_HIST = "kyotei-history-v1";
-  const STORE_PREF = "kyotei-pref-v2"; // v2: defaults re-tuned by the backtest
+  const STORE_PREF = "kyotei-pref-v3"; // v3: the 逃がし率 slider means something new
   const STORE_ODDS = "kyotei-odds-v1";
 
   const $ = (s, el = document) => el.querySelector(s);
@@ -56,24 +56,28 @@
   if (pref.mode === "value") pref.mode = "normal";
 
   // ---------------- 3連単 odds typed in by the user (only for the shown picks) ----------------
-  // Buying settings tuned monthly by tools/tune.js (data/settings.json); these are the fallbacks.
-  let tuned = { weight: M.DEFAULTS.weight, venueK: M.DEFAULTS.venueK, windK: M.DEFAULTS.windK, waveK: M.DEFAULTS.waveK,
-    points: M.DEFAULTS.points, evTh: 1.2, version: 0 };
-  // 「買い」when probability × odds ≥ tuned.evTh (= odds ≥ 必要オッズ × evTh)
+  // Settings from data/settings.json (tools/tune.js); these are the fallbacks.
+  let tuned = { ...M.DEFAULTS, version: 0 };
   let odds = load(STORE_ODDS, null); // { jcd, rno, hd, v: { "1-2-3": 7.4, ... } }
+
+  // The day of the race in the form. Odds belong to one day's race: the same venue and R comes back tomorrow.
+  let formDate = "";
+  const raceDate = () => formDate || $("#selDate")?.value || todayStr();
 
   // odds that belong to the race currently in the form
   function currentOdds(race) {
     if (!odds) return null;
-    return venueCode(race.venue) === odds.jcd && race.raceNo === odds.rno ? odds : null;
+    return venueCode(race.venue) === odds.jcd && race.raceNo === odds.rno && raceDate() === odds.hd ? odds : null;
   }
   function setOdd(combo, value) {
     const race = readForm();
-    if (!currentOdds(race)) odds = { jcd: venueCode(race.venue), rno: race.raceNo, hd: $("#selDate")?.value || todayStr(), v: {} };
+    if (!currentOdds(race)) odds = { jcd: venueCode(race.venue), rno: race.raceNo, hd: raceDate(), v: {} };
     if (value > 0) odds.v[combo] = value; else delete odds.v[combo];
     save(STORE_ODDS, odds);
   }
-  const judge = (p, o) => (!o ? "" : p * o >= tuned.evTh ? "買い" : "見送り");
+  // expected return per yen of a pick at these odds; 「買い」 only when it clears tuned.evTh
+  const evOf = (p, o) => M.blend(p, o, tuned.mix)?.ev ?? null;
+  const evHtml = e => (e == null ? "" : e >= tuned.evTh ? `<b class="ev-good">${e.toFixed(2)} 買い</b>` : e.toFixed(2));
 
   // ---------------- input form ----------------
   function buildBoats() {
@@ -102,12 +106,13 @@
       if (Number.isFinite(v)) b[k] = v;
     });
     document.querySelectorAll("[data-note]").forEach(el => { boats[+el.dataset.note - 1].note = el.textContent; });
-    return { venue: $("#venue").value.trim(), raceNo: parseInt($("#raceNo").value, 10) || null, boats, ...race };
+    return { venue: $("#venue").value.trim(), raceNo: parseInt($("#raceNo").value, 10) || null, boats, hd: formDate, ...race };
   }
 
   function fillForm(d) {
     $("#venue").value = d?.venue ?? "";
     $("#raceNo").value = d?.raceNo ?? "";
+    formDate = d?.hd ?? "";
     document.querySelectorAll(FORM_INPUTS).forEach(inp => {
       if (inp.dataset.c === "0") { inp.value = d?.[inp.dataset.k] ?? ""; return; }
       const b = d?.boats?.[+inp.dataset.c - 1];
@@ -167,9 +172,9 @@
         pref.settingsVersion = st.version ?? 0;
         save(STORE_PREF, pref);
         $("#weight").value = pref.weight;
-        $("#weightVal").textContent = pref.weight + "%";
+        $("#weightVal").textContent = pref.weight;
       }
-      $("#btnWeightReset").textContent = `${tuned.weight}%に戻す`;
+      $("#btnWeightReset").textContent = `${tuned.weight}に戻す`;
       render();
     } catch { /* keep the built-in defaults */ }
   }
@@ -239,6 +244,7 @@
     if (!race) return;
     $("#venue").value = v.name;
     $("#raceNo").value = race.no;
+    formDate = $("#selDate").value;
     race.boats.forEach(b => {
       const f = racerFields(b.toban, b.boat, v.code) || { name: b.name, note: "選手データなし" };
       setBoat(b.boat, f, { wr: b.wr, motor: b.motor2, name: f.name || b.name });
@@ -265,7 +271,7 @@
     const a = $("#beforeLink");
     if (!a) return;
     const vc = venueCode($("#venue").value), rno = parseInt($("#raceNo").value, 10);
-    const hd = $("#selDate")?.value || todayStr();
+    const hd = raceDate();
     a.hidden = !(vc && rno >= 1 && rno <= 12);
     if (!a.hidden) a.href = `https://www.boatrace.jp/owpc/pc/race/beforeinfo?rno=${rno}&jcd=${vc}&hd=${hd}`;
   }
@@ -278,14 +284,13 @@
     const bt = DB.bt;
     const b = bt?.bands.find(x => x.key === r.verdict.key);
     const bandInfo = {
-      teppan: "1号艇がかなり有力。点数を絞るほど成績が安定しやすいタイプ。",
+      teppan: "1号艇がかなり有力。相手（2・3着）選びが中心。",
       honmei: "1号艇が本命だが、2着以下は割れやすい。",
       haran: "1号艇が負ける可能性も半分以上。2〜3連単の相手選びが大事。",
       are: "1号艇は苦しい。穴目も選択肢だが、回収率が良くなるとは限らない。",
     }[r.verdict.key];
     if (!b) return `<div class="card"><h2>荒れ度：${r.verdict.s}</h2><p class="hint">${bandInfo}</p></div>`;
     const cell = (b[ana ? "ana" : "normal"] || {})[n];
-    const best = Object.entries(b.normal).sort((x, y) => y[1].roi - x[1].roi)[0];
     const rows = [1, 3, 6, 10].map(k => `<tr><td>${k}点</td><td>${pct(b.normal[k].roi, 0)}</td><td>${pct(b.ana[k].roi, 0)}</td><td>${pct(b.normal[k].hit, 0)}</td></tr>`).join("");
     return `<div class="card">
       <h2>荒れ度：<span class="tag ${r.verdict.t}" style="margin:0">${r.verdict.s}</span></h2>
@@ -297,7 +302,7 @@
           <div class="sub">回収率（的中率 ${cell ? pct(cell.hit, 0) : "—"}）</div></div>
       </div>
       <table class="band" style="margin-top:8px"><thead><tr><th>点数</th><th>通常 回収率</th><th>穴目 回収率</th><th>通常 的中率</th></tr></thead><tbody>${rows}</tbody></table>
-      <p class="hint">${bt.period}・${bt.races.toLocaleString()}レースの検証（重視度${bt.weight}%・展示タイムあり）。このタイプで回収率が一番高かったのは通常${best[0]}点（${pct(best[1].roi, 0)}）。どの買い方も100%は超えていないので、オッズが「必要オッズ」を上回る買い目に絞るのがおすすめです。</p>
+      <p class="hint">${bt.period}・${bt.races.toLocaleString()}レースの検証（展示タイムあり）。どの買い方も100%は超えていません。点数による数%の差は、偶然の範囲です。</p>
     </div>`;
   }
 
@@ -309,7 +314,7 @@
     save(STORE_DRAFT, race);
     const vc = venueCode(race.venue);
     const venueIn = vc && DB.venues?.[vc] ? DB.venues[vc][2] : null;
-    const r = predict(race, pref.weight, { venueIn, venueK: tuned.venueK, windK: tuned.windK, waveK: tuned.waveK });
+    const r = predict(race, pref.weight, { venueIn });
     last = { race, r };
 
     const nigashiNote = r.nigashi >= 65 ? "高い：イン信頼度UP" : r.nigashi < 50 ? "低い：イン不信" : "標準的";
@@ -325,15 +330,15 @@
     const picks = (ana ? r.ana : r.tri).slice(0, n);
     const cum = picks.reduce((s, x) => s + x.p, 0);
     const rows = picks.map(x => {
-      const c = x.c.join("-"), o = oddsOf(x), j = judge(x.p, o);
-      return `<tr><td>${comboHtml(x.c)}</td><td>${(1 / x.p).toFixed(1)}倍</td>
+      const c = x.c.join("-"), o = oddsOf(x);
+      return `<tr><td>${comboHtml(x.c)}</td><td>${pct(x.p)}</td>
         <td><input class="odds-in" type="number" inputmode="decimal" step="any" data-combo="${c}" data-p="${x.p}" value="${o || ""}" placeholder="—" aria-label="${c} のオッズ"></td>
-        <td class="judge ${j === "買い" ? "ev-good" : "ev-bad"}">${j}</td></tr>`;
+        <td class="judge">${evHtml(evOf(x.p, o))}</td></tr>`;
     }).join("");
     const modeBtns = [["normal", "通常"], ["ana", "穴目（1号艇が1着以外）"]]
       .map(([k, l]) => `<button class="chip${k === pref.mode ? " is-on" : ""}" data-mode="${k}">${l}</button>`).join("");
     const pointBtns = [1, 2, 3, 4, 6, 8, 10, 15, 20].map(k => `<button class="chip${k === n ? " is-on" : ""}" data-points="${k}">${k}点</button>`).join("");
-    const exaRows = r.exa.slice(0, 5).map(x => `<tr><td>${comboHtml(x.c)}</td><td>${pct(x.p)}</td><td>${(1 / x.p).toFixed(1)}倍</td></tr>`).join("");
+    const exaRows = r.exa.slice(0, 5).map(x => `<tr><td>${comboHtml(x.c)}</td><td>${pct(x.p)}</td></tr>`).join("");
 
     $("#result").innerHTML = `
       <div class="card">
@@ -354,7 +359,7 @@
         <div class="gauge"><span class="fill" style="width:${clamp(r.nigashi, 0, 100)}%"></span><span class="avg" style="left:${AVG.nigashi}%"></span></div>
         <div class="gauge-scale"><span>0%</span><span>全国平均 ${AVG.nigashi}%</span><span>100%</span></div>
         <div class="nig-split"><span>全国 <b>${r.nigNat.toFixed(0)}%</b></span><span>当地 <b>${r.local == null ? "—" : r.local.toFixed(0) + "%"}</b></span>${r.local == null ? "" : "<span>→ 半々で使用</span>"}</div>
-        <p class="hint">${nigashiNote}（重視度 ${pref.weight}% で計算${r.tenjiUsed ? "・展示タイム反映" : ""}）</p>
+        <p class="hint">${nigashiNote}（${pref.weight ? `好みで強調 ${pref.weight}` : "確率には影響させていません"}${r.tenjiUsed ? "・展示タイム反映" : ""}）</p>
       </div>
 
       <div class="card">
@@ -367,16 +372,16 @@
         <h2>おすすめ買い目（3連単）</h2>
         <div class="points">${modeBtns}</div>
         <div class="points">${pointBtns}</div>
-        <table class="picks"><thead><tr><th>買い目</th><th>必要オッズ</th><th>オッズ</th><th>判定</th></tr></thead>
+        <table class="picks"><thead><tr><th>買い目</th><th>確率</th><th>オッズ</th><th>期待値</th></tr></thead>
           <tbody>${rows}</tbody></table>
         <p class="hint">${picks.length}点のどれかが当たる確率は合わせて ${pct(cum, 0)} です。</p>
-        <p class="hint"><b>使い方：</b>公式サイトでオッズを見て、「オッズ」の欄に入れてください。オッズが必要オッズの${tuned.evTh.toFixed(1)}倍以上なら「買い」、それより低ければ「見送り」と出ます。</p>
+<p class="hint"><b>期待値：</b>100円買ったとき、平均でいくら戻るかの見込みです（0.75なら75円）。${tuned.evTh.toFixed(1)}以上なら「買い」と出ますが、めったに出ません。舟券は約25%引かれて払い戻されるので、ふつうは0.75前後になります。</p>
         ${od && Object.keys(od.v).length ? '<button class="chip" id="btnOddsClear" type="button">入れたオッズを全部消す</button>' : ""}
       </div>
 
       <div class="card">
         <h2>2連単 上位</h2>
-        <table class="picks"><thead><tr><th>買い目</th><th>確率</th><th>必要オッズ</th></tr></thead><tbody>${exaRows}</tbody></table>
+        <table class="picks"><thead><tr><th>買い目</th><th>確率</th></tr></thead><tbody>${exaRows}</tbody></table>
       </div>
 
       <button id="btnSave" class="primary">この予想を履歴に保存</button>`;
@@ -389,7 +394,7 @@
   async function fetchOdds() {
     const race = readForm();
     const jcd = venueCode(race.venue), rno = race.raceNo;
-    const hd = $("#selDate")?.value || todayStr();
+    const hd = raceDate();
     const msg = $("#oddsMsg");
     if (!jcd || !rno) { msg.textContent = "先にレース場とRを選んでください。"; return; }
     msg.textContent = "取り込み中…";
@@ -411,7 +416,7 @@
   async function fetchTenji() {
     const race = readForm();
     const jcd = venueCode(race.venue), rno = race.raceNo;
-    const hd = $("#selDate")?.value || todayStr();
+    const hd = raceDate();
     const msg = $("#tenjiMsg");
     if (!jcd || !rno) { msg.textContent = "先にレース場とRを選んでください。"; return false; }
     msg.textContent = "取り込み中…";
@@ -422,6 +427,8 @@
         return false;
       }
       if (!j.ok) { msg.textContent = j.error || "取り込めませんでした。"; return false; }
+      const nowRace = readForm();
+      if (venueCode(nowRace.venue) !== jcd || nowRace.raceNo !== rno || raceDate() !== hd) { msg.textContent = ""; return false; }
       for (let b = 1; b <= 6; b++) {
         const inp = $(`#tenjiCard input[data-c="${b}"]`);
         if (inp) inp.value = j.tenji[b] ?? "";
@@ -476,11 +483,11 @@
     $("#btnFetchOdds").hidden = !serverUrl;
     $("#btnFetchTenji").hidden = !serverUrl;
     $("#oddsHelp").textContent = serverUrl
-      ? "ボタンを押すと、展示タイムとオッズが入り、下の「おすすめ買い目」に「買い」「見送り」が出ます。"
+      ? "ボタンを押すと、展示タイムとオッズが入り、下の「おすすめ買い目」にオッズと期待値が出ます。"
       : "オッズを見たら、下の「おすすめ買い目」の表にある「オッズ」の欄に数字を入れてください。";
     const race = readForm();
     const vc = venueCode(race.venue), rno = race.raceNo;
-    const hd = $("#selDate")?.value || todayStr();
+    const hd = raceDate();
     const a = $("#oddsLink");
     a.hidden = !(vc && rno >= 1 && rno <= 12);
     if (!a.hidden) a.href = `https://www.boatrace.jp/owpc/pc/race/odds3t?rno=${rno}&jcd=${vc}&hd=${hd}`;
@@ -502,33 +509,32 @@
       if (!res.ok) throw new Error();
       idx = await res.json();
     } catch {
-      box.innerHTML = `<div class="card"><h2>成績レポート</h2><p class="hint" style="margin-top:0">毎週日曜の夜と月末の夜に、「買い」だけ買った場合の回収率を自動で計算してここに出します。最初のレポートは次の日曜日の夜にできます。</p></div>`;
+      box.innerHTML = `<div class="card"><h2>成績レポート</h2><p class="hint" style="margin-top:0">毎週日曜の夜と月末の夜に、アプリの買い目の的中率と回収率を自動で計算してここに出します。</p></div>`;
       return;
     }
+    if (!idx.reports.length) idx.reports = [];
     const items = await Promise.all(idx.reports.slice(0, 8).map(r =>
       fetch(`data/reports/${r.file}`, { cache: "no-cache" }).then(x => x.json()).catch(() => null)));
     const card = rep => {
       if (!rep) return "";
-      const main = rep.value.find(v => v.n === tuned.points && v.th === tuned.evTh) || rep.value.find(v => v.n === 6 && v.th === 1.2);
-      const plain6 = rep.plain.find(v => v.n === 6);
-      const rows = rep.value.filter(v => [6, 10].includes(v.n) && [1.0, 1.2, 1.5].includes(v.th)).map(v => `<tr><td>上位${v.n}点・${v.th.toFixed(1)}以上</td><td>${v.raced}R</td><td>${v.hit}</td><td>${pct(v.roi, 0)}</td></tr>`).join("");
+      const p6 = rep.plain.find(v => v.n === tuned.points) || rep.plain.find(v => v.n === 6);
+      const v = rep.value;
+      const rows = rep.plain.map(x => `<tr><td>上位${x.n}点</td><td>${pct(x.hit / x.races, 0)}</td><td>${pct(x.roi, 0)}</td></tr>`).join("");
       return `<div class="card">
         <h2>${rep.kind === "week" ? "週間" : "月間"}レポート ${esc(rep.label)}</h2>
         <div class="summary">
-          <div class="stat"><div class="lab">「買い」だけ（${main ? `上位${main.n}点・${main.th.toFixed(1)}倍以上` : "アプリの設定"}）</div><div class="val">${main ? pct(main.roi, 0) : "—"}</div>
-            <div class="sub">${main ? `${main.raced}レース・${main.bets}点・的中${main.hit}回` : "オッズのデータなし"}</div></div>
-          <div class="stat"><div class="lab">参考：オッズを見ずに6点</div><div class="val">${plain6 ? pct(plain6.roi, 0) : "—"}</div>
-            <div class="sub">${plain6 ? `${plain6.races}レース・的中${plain6.hit}回` : ""}</div></div>
+          <div class="stat"><div class="lab">上位${p6.n}点を全部買った場合</div><div class="val">${pct(p6.roi, 0)}</div>
+            <div class="sub">回収率（的中率 ${pct(p6.hit / p6.races, 0)}・${p6.races.toLocaleString()}レース）</div></div>
+          <div class="stat"><div class="lab">「買い」が出た買い目だけ</div><div class="val">${v.bets ? pct(v.roi, 0) : v.races ? "なし" : "—"}</div>
+            <div class="sub">${v.bets ? `${v.bets}点・的中${v.hit}回` : v.races ? `${v.races.toLocaleString()}レースで0点` : "オッズを集めているところです"}</div></div>
         </div>
-        <details><summary class="hint">ほかの買い方</summary>
-          <table class="band"><thead><tr><th>買い方（期待値）</th><th>買ったR</th><th>的中</th><th>回収率</th></tr></thead><tbody>${rows}</tbody></table>
-        </details>
-        <p class="hint">確定オッズで「買い」を判定し、実際の配当で計算（実際は締切前のオッズで判定するので、少し有利な条件です）。</p>
+        <table class="band" style="margin-top:8px"><thead><tr><th>買い方</th><th>的中率</th><th>回収率</th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="hint">実際の配当で計算。1週間の回収率は、偶然だけで上下10〜20%ほど動きます。</p>
       </div>`;
     };
-    const tuneCard = tuned.checked ? `<div class="card"><h2>自動調整</h2>
+    const tuneCard = tuned.checked ? `<div class="card"><h2>「買い」の判定について</h2>
       <p style="margin-top:0">${esc(tuned.note || "")}</p>
-      <p class="hint">今の設定：上位${tuned.points}点・期待値${tuned.evTh.toFixed(1)}以上で「買い」・重視度${tuned.weight}%。毎月末に、集めたオッズで見直します（${esc(tuned.checked)} 確認${tuned.updated ? `・${esc(tuned.updated)} 変更` : ""}）。</p></div>` : "";
+<p class="hint">毎月末に確認します（最終確認 ${esc(tuned.checked)}）。</p></div>` : "";
     box.innerHTML = tuneCard + items.map(card).join("");
   }
 
@@ -547,7 +553,7 @@
       const g = withOdds.filter(h => (h.mode || "normal") === m);
       const c = g.reduce((s, h) => s + h.buys.length * 100, 0);
       const r = g.reduce((s, h) => s + (h.odds[h.result.join("-")] || 0) * 100, 0);
-      return `<tr><td>${{ normal: "通常", ana: "穴目", value: "「買い」だけ" }[m]}</td><td>${g.length}</td><td>${c ? pct(r / c, 0) : "—"}</td></tr>`;
+      return `<tr><td>${{ normal: "通常", ana: "穴目", value: "「買い」だけ（旧）" }[m]}</td><td>${g.length}</td><td>${c ? pct(r / c, 0) : "—"}</td></tr>`;
     }).join("");
 
     const bands = ["高（65%〜）", "中（50〜65%）", "低（〜50%）"].map(name => {
@@ -574,7 +580,6 @@
         <p class="hint">払戻は取り込んだ時点のオッズ×100円で計算しています（確定オッズとは少しずれます）。</p>
         <h3>2号艇の逃がし率別：1号艇が本当に逃げたか</h3>
         <table class="band"><thead><tr><th>逃がし率</th><th>件数</th><th>実際</th><th>予想</th></tr></thead><tbody>${bands}</tbody></table>
-        <p class="hint">「実際」が「予想」より高ければ重視度を上げる、低ければ下げる目安になります。</p>
       </div>`;
 
     $("#historyList").innerHTML = hist.length ? hist.map(h => {
@@ -582,7 +587,7 @@
       const status = h.result ? (h.buys.includes(res) ? `<span class="hit">的中</span>` : `<span class="miss">不的中</span>`) : "";
       return `<div class="card hist-item" data-id="${h.id}">
         <div class="hist-top"><strong>${esc(h.label)}</strong><span class="when">${esc(h.date)}</span></div>
-        <div>1号艇 ${pct(h.p1, 0)}・逃がし率 ${h.nigashi.toFixed(0)}%・重視度 ${h.weight}% ${status}</div>
+        <div>1号艇 ${pct(h.p1, 0)}・逃がし率 ${h.nigashi.toFixed(0)}% ${status}</div>
         <div class="hist-buys">買い目(${h.buys.length}点)：${esc(h.buys.join(", "))}</div>
         <div class="hist-res"><input type="text" inputmode="numeric" placeholder="結果 例 1-2-3" value="${esc(res)}" data-res="${h.id}">
           <button class="ghost" data-setres="${h.id}">記録</button><button class="del" data-del="${h.id}" aria-label="削除">削除</button></div>
@@ -606,17 +611,9 @@
     });
     const od = currentOdds(race);
     const shown = (pref.mode === "ana" ? r.ana : r.tri).slice(0, pref.points);
-    const entered = od ? shown.filter(x => od.v[x.c.join("-")]) : [];
-    if (entered.length === shown.length && shown.length) {
-      // odds entered for every pick: keep only the ones judged 「買い」
-      const buy = shown.filter(x => judge(x.p, od.v[x.c.join("-")]) === "買い");
-      hist[0].buys = buy.map(x => x.c.join("-"));
-      hist[0].mode = "value";
-      hist[0].odds = Object.fromEntries(buy.map(x => [x.c.join("-"), od.v[x.c.join("-")]]));
-    } else {
-      hist[0].buys = shown.map(x => x.c.join("-"));
-    }
-    if (!hist[0].buys.length) { alert("「買い」の買い目がないので保存しませんでした（見送り）"); hist.shift(); return; }
+    hist[0].buys = shown.map(x => x.c.join("-"));
+    // odds known for every pick → the race counts toward the 回収率
+    if (od && shown.every(x => od.v[x.c.join("-")])) hist[0].odds = Object.fromEntries(hist[0].buys.map(c => [c, od.v[c]]));
     save(STORE_HIST, hist.slice(0, 300));
     const btn = $("#btnSave");
     btn.textContent = "保存しました（履歴タブで結果を入力）";
@@ -635,7 +632,7 @@
     buildBoats();
     fillForm(load(STORE_DRAFT, null));
     $("#weight").value = pref.weight;
-    $("#weightVal").textContent = pref.weight + "%";
+    $("#weightVal").textContent = pref.weight;
 
     $("#selDate").addEventListener("change", () => onDate().catch(() => {}));
     $("#selVenue").addEventListener("change", onVenue);
@@ -648,10 +645,7 @@
       e.stopPropagation();
       const v = parseFloat(inp.value);
       setOdd(inp.dataset.combo, Number.isFinite(v) ? v : 0);
-      const j = judge(+inp.dataset.p, Number.isFinite(v) ? v : 0);
-      const cell = inp.closest("tr").querySelector(".judge");
-      cell.textContent = j;
-      cell.className = `judge ${j === "買い" ? "ev-good" : "ev-bad"}`;
+      inp.closest("tr").querySelector(".judge").innerHTML = evHtml(evOf(+inp.dataset.p, v));
     });
     $("#result").addEventListener("change", e => { if (e.target.closest(".odds-in")) render(); });
 
@@ -664,10 +658,10 @@
           setBoat(lane, racerFields(toban, lane), { motor });
         }
       }
-      if (e.target.id === "venue" || e.target.id === "raceNo") { refreshLocal(); updateBeforeLink(); }
+      if (e.target.id === "venue" || e.target.id === "raceNo") { formDate = ""; refreshLocal(); updateBeforeLink(); }
       if (e.target.id === "weight") {
         pref.weight = +e.target.value;
-        $("#weightVal").textContent = pref.weight + "%";
+        $("#weightVal").textContent = pref.weight;
         save(STORE_PREF, pref);
       }
       if (e.target.closest("#boats, #tenjiCard, .race-meta, .weight-card")) render();
@@ -684,7 +678,7 @@
       if (e.target.id === "btnWeightReset") {
         pref.weight = tuned.weight;
         $("#weight").value = pref.weight;
-        $("#weightVal").textContent = pref.weight + "%";
+        $("#weightVal").textContent = pref.weight;
         save(STORE_PREF, pref); render();
       }
       if (e.target.id === "btnSave") saveCurrent();

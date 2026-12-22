@@ -328,7 +328,8 @@ def main():
     for toban in active | set(fan):
         a = agg.r.get(toban)
         f = fan.get(toban, {})
-        st = f.get("st") or (round(a["st_sum"] / a["st_n"], 2) if a and a["st_n"] else None)
+        # the model is fitted on last year's average start timing, so prefer that over the handbook's
+        st = round(a["st_sum"] / a["st_n"], 2) if a and a["st_n"] >= 10 else f.get("st")
         row = [f.get("name") or a["name"], f.get("kyu", ""), f.get("wr"), st]
         if a:
             row += [a["nig_n"], a["nig"], a["sashi"], a["makuri"]]

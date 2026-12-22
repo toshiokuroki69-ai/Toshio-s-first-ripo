@@ -72,12 +72,12 @@
 - 選手名（または登録番号）を入れて候補から選ぶと、その枠の逃がし率・コース別1着率などが入ります
 - データは公式のオープンデータ（競走成績・番組表・ファン手帳）から `kyotei/tools/build_data.py` で作り、`kyotei/data/` に保存します。GitHub Actions（`.github/workflows/kyotei-data.yml`）が毎日 7:23 と 19:23（日本時間）に更新します
 - 空欄は全国平均で補います
-- 逃がし率の「重視度」はスライダーで調整できます（初期値 20%：過去3か月の検証で一番よく当たった値）
+- 予想の計算の重み（`kyotei/coef.js`）は、過去約1万3千レースの結果に合うように `kyotei/tools/fit_model.js` で決めています。逃がし率は検証で的中率に影響しなかったため、標準では確率に入れず、スライダーで好みに応じて強められます
 - 「荒れ度」（鉄板・本命・波乱含み・荒れ）ごとに、過去3か月で同じタイプのレースを買っていたらどうなったか（回収率・的中率）を表示します。荒れそうなレースは「穴目（1号艇頭なし）」の買い目にも切り替えられます
 - 予想を保存して結果を入れると、的中率と「逃がし率の高さ別に1号艇が本当に逃げたか」がわかります
-- 3連単オッズは、公式サイトのオッズページを開いてブックマーク「オッズ取込」（設定方法はアプリの「使い方」タブ）をタップすると取り込めます。買い目にオッズと期待値（確率×オッズ）が表示され、「期待値」モードで期待値の高い買い目だけに絞れます。公式サイトへの自動アクセスはしません
+- 展示タイム・風・3連単オッズは、自分用の Cloudflare Worker（`kyotei/worker/odds-worker.js`、設定方法はアプリの「使い方」タブ）を通してボタンで取り込めます。手入力もできます
 - 毎晩その日の確定オッズを集め（`kyotei/odds-history/`）、日曜の夜は週間レポート、月末は月間レポートを作ります（アプリの「履歴」タブ）
-- 月末には、集めたオッズで「点数・期待値の基準・重視度・場補正」を自動で見直します（`kyotei/tools/tune.js` → `kyotei/data/settings.json`）。前半2/3のデータで選び、後半1/3で今の設定より良いと確かめられたときだけ変更します。20,000レース（4〜5か月分）たまるまでは変更しません
+- 期待値は「オッズから見た確率」をもとに計算します（検証でオッズのほうがアプリより正確だったため）。確定オッズが20,000レースたまったら、アプリの予想を混ぜると良くなるかを月末に確かめます（`kyotei/tools/tune.js` → `kyotei/data/settings.json`）
 - ファイル：`kyotei/index.html`・`kyotei/model.js`（予想の計算）・`kyotei/app.js`（画面）・`kyotei/app.css`
 
 ### 検証（バックテスト）のやり方
@@ -86,6 +86,7 @@
 pip install lhafile
 # 検証期間より前のデータだけで選手成績を作り、期間中のレース（出走表・展示タイム・3連単の払戻）を集める
 python3 kyotei/tools/backtest_data.py --start 2026-09-01 --end 2026-11-30 --cache .kyotei-cache --out bt.json
-# 11/1より前で設定を選び、11月で確かめる。--app-json でアプリの「荒れ度」表示用の集計を書き出す
-node kyotei/tools/backtest.js bt.json --split 2026-11-01 --weight 20 --venueK 0.75 --app-json kyotei/data/backtest.json
+# 予想の重みを決め直す → 別の期間で成績を確かめる（--app-json は「荒れ度」表示用の集計）
+node kyotei/tools/fit_model.js bt.json --out kyotei/coef.js
+node kyotei/tools/backtest.js bt-other.json --app-json kyotei/data/backtest.json
 ```
