@@ -232,6 +232,12 @@ B_ROW = re.compile(
     r" +(\d+) +(\d+\.\d\d) *(\d+) +(\d+\.\d\d)")
 
 
+def setsu_average(line, m):
+    """Average finish in this meeting so far (今節成績: 12 columns after the boat's 2率), from 2 runs up."""
+    runs = [int(c) for c in line[m.end():m.end() + 13] if c in "123456"]
+    return round(sum(runs) / len(runs), 2) if len(runs) >= 2 else None
+
+
 def parse_program(raw):
     text = raw.decode("cp932", errors="replace").replace("\r", "")
     venues = []
@@ -267,6 +273,7 @@ def parse_program(raw):
             race["boats"].append({
                 "boat": int(g[0]), "toban": g[1], "name": g[2].replace("\u3000", ""), "kyu": g[6],
                 "wr": float(g[7]), "motorNo": int(g[11]), "motor2": float(g[12]),
+                "setsu": setsu_average(line, m),
             })
     for v in venues:
         v["races"] = [r for r in v["races"] if len(r["boats"]) == 6]

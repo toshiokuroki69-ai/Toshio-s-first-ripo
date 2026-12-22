@@ -50,6 +50,11 @@ def parse_extra(raw):
             else:
                 cur["absent"] = True
             continue
+        m = re.match(r"^\s+(単勝|複勝)\s+(.*)$", line)
+        if m:
+            cur["tan" if m.group(1) == "単勝" else "fuku"] = {
+                int(b): int(p) for b, p in re.findall(r"(?<!\S)([1-6])\s+(\d+)", m.group(2))}
+            continue
         m = re.match(r"^\s+３連単\s+(\d-\d-\d)\s+(\d+)", line)
         if m and cur["tri"] is None:
             cur["tri"], cur["pay"] = m.group(1), int(m.group(2))
@@ -129,11 +134,11 @@ def main():
                         continue
                     races.append({
                         "date": day.isoformat(), "venue": v["code"], "no": r["no"],
-                        "boats": [{"toban": b["toban"], "wr": b["wr"], "motor": b["motor2"],
+                        "boats": [{"toban": b["toban"], "wr": b["wr"], "motor": b["motor2"], "setsu": b["setsu"],
                                    "tenji": x["tenji"].get(b["boat"])} for b in r["boats"]],
                         "waku": all(x["course"].get(i) == i for i in range(1, 7)),
                         "wind": x["wind"], "wave": x["wave"],
-                        "tri": x["tri"], "pay": x["pay"],
+                        "tri": x["tri"], "pay": x["pay"], "tan": x.get("tan", {}), "fuku": x.get("fuku", {}),
                         "odds": day_odds.get(f"{v['code']}-{r['no']}"),
                     })
     races.sort(key=lambda r: (r["date"], r["venue"], r["no"]))

@@ -39,7 +39,7 @@ def make(kind, end, cache):
         "kind": kind, "start": start.isoformat(), "end": end.isoformat(),
         "label": f"{start.month}/{start.day}〜{end.month}/{end.day}" if kind == "week" else f"{end.year}年{end.month}月",
         "races": o["races"], "racesWithOdds": o["value"]["races"], "logLik": o["logLik"],
-        "plain": [x for x in o["plain"] if x["n"] in POINTS], "value": o["value"],
+        "plain": [x for x in o["plain"] if x["n"] in POINTS], "tan": o["tan"], "fuku": o["fuku"], "value": o["value"],
         "made": dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
     }
     os.makedirs(RDIR, exist_ok=True)

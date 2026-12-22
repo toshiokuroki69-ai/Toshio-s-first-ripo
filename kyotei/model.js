@@ -69,7 +69,7 @@
   // Three conditional logits (1着, then 2着 among the rest, then 3着), each a weighted sum of the features
   // below. The weights live in coef.js and are fitted on past races by tools/fit_model.js.
   const FEATURES = [
-    "wr", "wr1", "st", "st1", "motor", "motor1", "tenji", "tenji1", "course", "course1",
+    "wr", "wr1", "st", "st1", "motor", "motor1", "tenji", "tenji1", "course", "course1", "setsu", "setsu1",
     "venue_1", "venue_2", "venue_456", "wind_1", "wind_2", "wind_456",
     "lane2", "lane3", "lane4", "lane5", "lane6",
   ];
@@ -99,6 +99,7 @@
       centered(B.map(b => num(b.motor))).map(v => v / 10),
       centered(B.map(b => num(b.tenji)), 4).map(v => clamp(v, -0.3, 0.3) * 10), // used from 4 boats up
       course,
+      centered(B.map(b => num(b.setsu))), // average finish in this meeting
     ];
     const perRace = [
       (Number.isFinite(venueIn) ? venueIn - AVG.venueIn : 0) / 10,
@@ -156,6 +157,9 @@
     exa.sort((a, b) => b.p - a.p);
     const p1 = win[0];
 
+    // 複勝 pays when the boat finishes 1st or 2nd
+    const place = win.map((p, i) => p + exa.reduce((s, x) => s + (x.c[1] === i + 1 ? x.p : 0), 0));
+
     const nige = num(b1.nige) ?? AVG.nige, nigNat = num(b2.nigashi) ?? AVG.nigashi, local = num(b2.local);
     const nigashi = nigashiOf(b2);
     const tenjiUsed = B.filter(b => num(b.tenji) != null).length >= 4;
@@ -181,6 +185,11 @@
     } else if (B.some(b => num(b.tenji) != null)) {
       add("warn", "展示タイムは4艇以上入れると反映されます");
     }
+    const form = centered(B.map(b => num(b.setsu)));
+    if (form[0] <= -0.8) add("good", "1号艇は今節の成績が良い");
+    if (form[0] >= 0.8) add("bad", "1号艇は今節の成績が悪い");
+    const hot = form.indexOf(Math.min(...form));
+    if (hot > 0 && form[hot] <= -1.2) add("warn", `${hot + 1}号艇は今節の調子が良い（平均${B[hot].setsu}着）`);
     const stGap = mean([1, 2, 3].map(i => val(B[i], "st"))) - val(b1, "st");
     if (stGap >= 0.015) add("good", "1号艇のSTが周りより速い");
     if (stGap <= -0.015) add("bad", "1号艇のSTが周りより遅く、出遅れに注意");
@@ -196,7 +205,7 @@
 
     const bd = band(p1);
     return {
-      p1, nige, nigashi, nigNat, local, venueIn, tenjiUsed, win, tri, exa, notes, weight,
+      p1, nige, nigashi, nigNat, local, venueIn, tenjiUsed, win, place, tri, exa, notes, weight,
       ana: tri.filter(x => x.c[0] !== 1), // 穴目: combinations without lane 1 winning
       verdict: { t: bd.t, s: bd.label, key: bd.key },
     };

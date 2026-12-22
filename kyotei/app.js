@@ -10,6 +10,7 @@
     ["wr", "全国勝率", "6.50"],
     ["st", "平均ST", "0.15"],
     ["motor", "モーター2連率%", "35"],
+    ["setsu", "今節の平均着順", "—"],
   ];
   const EXTRA = {
     1: [["nige", "1コース1着率%", "55", true]],
@@ -139,7 +140,7 @@
   }
 
   function setBoat(lane, f, keep = {}) {
-    const keys = ["name", "wr", "st", "motor", "nige", "nigashi", "local", "sashi", "makuri", "cwin"];
+    const keys = ["name", "wr", "st", "motor", "nige", "nigashi", "local", "sashi", "makuri", "cwin", "setsu"];
     $(`#boats input[data-c="${lane}"][data-k="name"]`).dataset.toban = f.toban || "";
     keys.forEach(k => {
       const inp = $(`#boats input[data-c="${lane}"][data-k="${k}"]`);
@@ -247,7 +248,7 @@
     formDate = $("#selDate").value;
     race.boats.forEach(b => {
       const f = racerFields(b.toban, b.boat, v.code) || { name: b.name, note: "選手データなし" };
-      setBoat(b.boat, f, { wr: b.wr, motor: b.motor2, name: f.name || b.name });
+      setBoat(b.boat, f, { wr: b.wr, motor: b.motor2, setsu: b.setsu, name: f.name || b.name });
     });
     document.querySelectorAll('#tenjiCard input').forEach(i => { i.value = ""; });
     updateBeforeLink();
@@ -303,6 +304,22 @@
       </div>
       <table class="band" style="margin-top:8px"><thead><tr><th>点数</th><th>通常 回収率</th><th>穴目 回収率</th><th>通常 的中率</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="hint">${bt.period}・${bt.races.toLocaleString()}レースの検証（展示タイムあり）。どの買い方も100%は超えていません。点数による数%の差は、偶然の範囲です。</p>
+    </div>`;
+  }
+
+  // 単勝・複勝: the first choice of each, with how that did in the backtest
+  const topBoat = p => p.indexOf(Math.max(...p)) + 1;
+  function singleCard(r) {
+    const cell = (label, p, past, rule) => `<div class="stat"><div class="lab">${label}</div>
+      <div class="val"><span class="num n${topBoat(p)}" style="display:inline-grid">${topBoat(p)}</span> ${pct(Math.max(...p), 0)}</div>
+      <div class="sub">${rule}${past ? `<br>過去の回収率 ${pct(past.roi, 0)}（的中率 ${pct(past.hit, 0)}）` : ""}</div></div>`;
+    const order = [1, 2, 3, 4, 5, 6].sort((a, b) => r.place[b - 1] - r.place[a - 1]);
+    return `<div class="card">
+      <h2>単勝・複勝</h2>
+      <div class="summary">${cell("単勝", r.win, DB.bt?.tan, "1着なら当たり")}${cell("複勝", r.place, DB.bt?.fuku, "2着までなら当たり")}</div>
+      <table class="band" style="margin-top:8px"><thead><tr><th>艇</th><th>単勝（1着）</th><th>複勝（2着まで）</th></tr></thead>
+        <tbody>${order.map(b => `<tr><td>${numBox(b)}</td><td>${pct(r.win[b - 1], 0)}</td><td>${pct(r.place[b - 1], 0)}</td></tr>`).join("")}</tbody></table>
+      <p class="hint">${DB.bt ? `過去の成績は、${DB.bt.races.toLocaleString()}レースで毎回この1番手を買った場合です。` : ""}3連単より減りにくい買い方ですが、100%は超えていません。売上が少ない券種なので、大きく買うと配当が下がります。</p>
     </div>`;
   }
 
@@ -367,6 +384,8 @@
         <div class="bars">${bars}</div>
         ${r.notes.length ? `<h3>展開メモ</h3><ul class="comment">${r.notes.map(x => `<li class="${x.t}">${esc(x.s)}</li>`).join("")}</ul>` : ""}
       </div>
+
+      ${singleCard(r)}
 
       <div class="card">
         <h2>おすすめ買い目（3連単）</h2>
@@ -519,11 +538,13 @@
       if (!rep) return "";
       const p6 = rep.plain.find(v => v.n === tuned.points) || rep.plain.find(v => v.n === 6);
       const v = rep.value;
-      const rows = rep.plain.map(x => `<tr><td>上位${x.n}点</td><td>${pct(x.hit / x.races, 0)}</td><td>${pct(x.roi, 0)}</td></tr>`).join("");
+      const one = [["単勝（1番手）", rep.tan], ["複勝（1番手）", rep.fuku]].filter(x => x[1])
+        .map(([k, x]) => `<tr><td>${k}</td><td>${pct(x.hit / x.races, 0)}</td><td>${pct(x.roi, 0)}</td></tr>`).join("");
+      const rows = one + rep.plain.map(x => `<tr><td>3連単 上位${x.n}点</td><td>${pct(x.hit / x.races, 0)}</td><td>${pct(x.roi, 0)}</td></tr>`).join("");
       return `<div class="card">
         <h2>${rep.kind === "week" ? "週間" : "月間"}レポート ${esc(rep.label)}</h2>
         <div class="summary">
-          <div class="stat"><div class="lab">上位${p6.n}点を全部買った場合</div><div class="val">${pct(p6.roi, 0)}</div>
+          <div class="stat"><div class="lab">3連単 上位${p6.n}点</div><div class="val">${pct(p6.roi, 0)}</div>
             <div class="sub">回収率（的中率 ${pct(p6.hit / p6.races, 0)}・${p6.races.toLocaleString()}レース）</div></div>
           <div class="stat"><div class="lab">「買い」が出た買い目だけ</div><div class="val">${v.bets ? pct(v.roi, 0) : v.races ? "なし" : "—"}</div>
             <div class="sub">${v.bets ? `${v.bets}点・的中${v.hit}回` : v.races ? `${v.races.toLocaleString()}レースで0点` : "オッズを集めているところです"}</div></div>
@@ -543,6 +564,7 @@
     const hist = load(STORE_HIST, []);
     const done = hist.filter(h => h.result);
     const hits = done.filter(h => h.buys.includes(h.result.join("-")));
+    const singles = done.filter(h => h.tan);
     const escaped = done.filter(h => h.result[0] === 1);
     const avgPredP1 = done.length ? mean(done.map(h => h.p1)) : 0;
     // 回収率: only races saved with odds (payout estimated from the imported odds)
@@ -571,6 +593,7 @@
           <div class="stat"><div class="lab">1号艇が逃げた割合</div><div class="val">${done.length ? pct(escaped.length / done.length, 0) : "—"}</div>
             <div class="sub">予想の平均 ${done.length ? pct(avgPredP1, 0) : "—"}</div></div>
         </div>
+        ${singles.length ? `<p class="hint">単勝の的中率 ${pct(singles.filter(h => h.result[0] === h.tan).length / singles.length, 0)}・複勝の的中率 ${pct(singles.filter(h => h.result.slice(0, 2).includes(h.fuku)).length / singles.length, 0)}（${singles.length}レース）</p>` : ""}
         <h3>回収率（オッズを取り込んで保存したレース）</h3>
         <div class="summary">
           <div class="stat"><div class="lab">回収率</div><div class="val">${cost ? pct(ret / cost, 0) : "—"}</div>
@@ -588,7 +611,7 @@
       return `<div class="card hist-item" data-id="${h.id}">
         <div class="hist-top"><strong>${esc(h.label)}</strong><span class="when">${esc(h.date)}</span></div>
         <div>1号艇 ${pct(h.p1, 0)}・逃がし率 ${h.nigashi.toFixed(0)}% ${status}</div>
-        <div class="hist-buys">買い目(${h.buys.length}点)：${esc(h.buys.join(", "))}</div>
+        <div class="hist-buys">買い目(${h.buys.length}点)：${esc(h.buys.join(", "))}${h.tan ? `<br>単勝 ${h.tan}・複勝 ${h.fuku}` : ""}</div>
         <div class="hist-res"><input type="text" inputmode="numeric" placeholder="結果 例 1-2-3" value="${esc(res)}" data-res="${h.id}">
           <button class="ghost" data-setres="${h.id}">記録</button><button class="del" data-del="${h.id}" aria-label="削除">削除</button></div>
       </div>`;
@@ -606,7 +629,7 @@
       label: [race.venue, race.raceNo ? race.raceNo + "R" : ""].filter(Boolean).join(" ") || "レース",
       p1: r.p1, nigashi: r.nigashi, weight: r.weight,
       buys: [],
-      mode: pref.mode,
+      mode: pref.mode, tan: topBoat(r.win), fuku: topBoat(r.place),
       result: null,
     });
     const od = currentOdds(race);
