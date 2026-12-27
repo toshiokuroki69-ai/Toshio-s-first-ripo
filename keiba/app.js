@@ -211,12 +211,22 @@
     $("#loadMsg").textContent = "架空の見本を入れました。「予想」タブを見てください。";
   }
 
+  async function loadWorkerCode() {
+    if ($("#workerCode").value) return;
+    try {
+      const res = await fetch("worker/keiba-worker.js", { cache: "no-cache" });
+      if (!res.ok) throw new Error(res.status);
+      $("#workerCode").value = await res.text();
+    } catch { $("#copyMsg").textContent = "プログラムを読み込めませんでした。電波を確認して、もう一度押してください。"; }
+  }
+
   // ---------------- events ----------------
   function switchTab(name) {
     $$(".tab").forEach(t => t.classList.toggle("is-on", t.dataset.tab === name));
     $$(".pane").forEach(p => p.classList.toggle("is-on", p.id === "tab-" + name));
     if (name === "history") renderHistory();
     if (name === "paddock") renderPaddock();
+    if (name === "help") loadWorkerCode();
     window.scrollTo(0, 0);
   }
   const all = () => { renderRace(); renderPaddock(); changed(); };
@@ -269,10 +279,15 @@
     }
     else if (t.id === "btnSave") saveCurrent(t);
     else if (t.id === "btnCopy") {
-      try {
-        await navigator.clipboard.writeText(await (await fetch("worker/keiba-worker.js", { cache: "no-cache" })).text());
-        $("#copyMsg").textContent = "コピーしました。";
-      } catch { $("#copyMsg").textContent = "コピーできませんでした。もう一度押してください。"; }
+      // iPhone allows copying only right after the tap, so the text must already be here
+      const box = $("#workerCode"), msg = $("#copyMsg");
+      if (!box.value) { msg.textContent = "読み込み中です。少し待ってもう一度押してください。"; loadWorkerCode(); return; }
+      let done = false;
+      try { await navigator.clipboard.writeText(box.value); done = true; } catch {
+        box.focus(); box.setSelectionRange(0, box.value.length);
+        try { done = document.execCommand("copy"); } catch { /* the box can still be copied by hand */ }
+      }
+      msg.textContent = done ? "コピーしました。" : "コピーできませんでした。下の枠を長押しして、「すべてを選択」→「コピー」を押してください。";
     }
     else if (t.id === "btnServer") {
       let u = $("#serverUrl").value.trim().replace(/\/+$/, "");

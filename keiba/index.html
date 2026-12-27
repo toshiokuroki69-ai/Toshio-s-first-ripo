@@ -124,6 +124,8 @@
       </ol>
       <button id="btnCopy" class="ghost" type="button">サーバー用のプログラムをコピー</button>
       <p class="hint" id="copyMsg" role="status"></p>
+      <label class="field-label">ボタンでコピーできないときは、この枠を長押し →「すべてを選択」→「コピー」
+        <textarea id="workerCode" rows="5" readonly spellcheck="false" placeholder="読み込み中…"></textarea></label>
       <p class="hint">読むのはJRA公式サイトの出馬表と騎手成績だけで、ボタンを押したときに限ります。自分で見るためだけに使ってください。一覧に出るのは今週の開催だけです。</p>
       <label class="field-label">サーバーのアドレス<input id="serverUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://keiba.〇〇.workers.dev"></label>
       <button id="btnServer" class="primary gap" type="button">保存してテスト</button>
