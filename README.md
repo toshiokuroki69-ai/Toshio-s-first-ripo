@@ -97,7 +97,8 @@ node kyotei/tools/backtest.js bt-other.json --app-json kyotei/data/backtest.json
 
 - 天気は Open-Meteo から自動で入り、過去3日の雨量から馬場状態を推定します（発表された馬場状態を選ぶとそちらを使います）
 - パドックは JRA公式チャンネルのライブ中継を表示し、歩様・気配・馬体・発汗を自分で評価します。映像の自動判定はしていません
-- 出走馬は貼り付けか手入力です。自分専用サーバー（Cloudflare Worker）からの自動取り込みは、画面側だけできています（Worker は未作成）
+- 出走馬・騎手の勝率・馬体重・単勝・近4走・発表された馬場は、自分用の Cloudflare Worker（`keiba/worker/keiba-worker.js`、設定方法はアプリの「使い方」タブ）を通してJRA公式サイトからボタンで取り込めます。貼り付けと手入力もできます
+- 調教の評価は自動では入りません。リンク先のページを見てA〜Dを選びます
 - 計算の重み（`keiba/model.js` の `WEIGHTS`）は仮の値で、過去のレースでは検証していません
 - 競馬データの再配布を避けるため、出走馬などのデータはこの公開リポジトリに保存しません
 - テスト：`node keiba/tools/test.js`

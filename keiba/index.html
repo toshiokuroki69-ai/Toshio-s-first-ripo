@@ -55,10 +55,13 @@
     <details class="card">
       <summary>表を貼り付けて入れる</summary>
       <p class="hint">1行に1頭、カンマかタブ区切り：馬番, 馬名, 騎手, 斤量, 騎手勝率%, 調教(A〜D), 馬体重増減, 単勝, 近走</p>
-      <textarea id="paste" rows="4" placeholder="1, 馬名, 騎手名, 56, 12.5, A, +4, 3.2, 1/16芝1600良 3/12芝1800稍"></textarea>
+      <textarea id="paste" rows="4" placeholder="1, 馬名, 騎手名, 56, 12.5, A, +4, 3.2, 1/16芝1600良G3 3/12芝1800稍3勝"></textarea>
       <button id="btnPaste" class="ghost" type="button">この表を使う</button>
       <p class="hint" id="pasteMsg" role="status"></p>
     </details>
+    <div class="card"><h2>調教の評価</h2>
+      <a id="oikiriLink" class="ghost link-btn" target="_blank" rel="noopener" hidden>netkeibaの調教ページを開く ↗</a>
+      <p class="hint">調教は自動では入りません。見た評価（A〜D）を、下の各馬の「調教」で選んでください。</p></div>
     <div id="horses"></div>
     <button id="btnAdd" class="ghost wide" type="button">馬を1頭増やす</button>
   </section>
@@ -98,21 +101,30 @@
       </ol>
       <h2>予想の中身</h2>
       <ul>
-        <li><b>近走</b>：着順と頭数。新しいレースほど重く見ます。</li>
+        <li><b>近走</b>：着順・頭数・レースの格（G1など）。新しいレースほど重く見ます。</li>
         <li><b>コース適性</b>：芝・ダートと距離（前後200m）が同じレースでの成績</li>
         <li><b>馬場適性</b>：今日が稍重・重・不良のとき、過去の道悪での成績</li>
-        <li><b>調教</b>：A〜Dの評価</li>
-        <li><b>騎手</b>：勝率</li>
+        <li><b>調教</b>：A〜Dの評価（自分で選びます）</li>
+        <li><b>騎手</b>：今年の勝率（リーディング上位100人。ほかは平均として計算）</li>
         <li><b>斤量・馬体重</b>：斤量の差と、9kg以上の増減</li>
         <li><b>パドック</b>：自分でつけた評価</li>
       </ul>
       <p><b>計算の重みは仮の値で、過去のレースではまだ検証していません。</b>どれくらい当たるかは未確認です。履歴で確かめながら使ってください。</p>
       <h2>天気と馬場</h2>
-      <p>天気は <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> から自動で入ります。馬場は過去3日の雨量からの推定です。JRAの発表とちがうときは、発表のほうを選んでください。</p>
+      <p>天気は <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> から自動で入ります。馬場は、取り込んだときにJRAの発表があればそれを使い、なければ過去3日の雨量から推定します。</p>
       <h2>パドックについて</h2>
       <p>映像からの自動判定はしていません。見た印象を自分で入れる方式です。</p>
       <h2>自動取り込みの設定</h2>
-      <p>自分専用サーバー（Cloudflare Worker）のアドレスを入れると、出走馬などを取り込めます。なくても、貼り付けと手入力で使えます。</p>
+      <p>競艇アプリと同じ Cloudflare に、競馬用のサーバーをもう1つ作ります（最初の1回だけ）。</p>
+      <ol>
+        <li>下のボタンでプログラムをコピーする</li>
+        <li><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare</a> で新しい Worker を作り、名前を <b>keiba</b> にして「デプロイ」する</li>
+        <li>「コードを編集」を開き、中身を全部消して貼り付け、もう一度「デプロイ」する</li>
+        <li>表示された 〜.workers.dev のアドレスを下に入れて「保存してテスト」を押す</li>
+      </ol>
+      <button id="btnCopy" class="ghost" type="button">サーバー用のプログラムをコピー</button>
+      <p class="hint" id="copyMsg" role="status"></p>
+      <p class="hint">読むのはJRA公式サイトの出馬表と騎手成績だけで、ボタンを押したときに限ります。自分で見るためだけに使ってください。一覧に出るのは今週の開催だけです。</p>
       <label class="field-label">サーバーのアドレス<input id="serverUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://keiba.〇〇.workers.dev"></label>
       <button id="btnServer" class="primary gap" type="button">保存してテスト</button>
       <p class="hint" id="serverMsg" role="status"></p>

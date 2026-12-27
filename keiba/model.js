@@ -23,15 +23,18 @@
   const num = v => (v === "" || v == null || !Number.isFinite(+v) ? null : +v);
   const half = s => String(s ?? "").replace(/[０-９．＋－／]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 
-  // "2/16芝1600良 5/18ダ1800重" (newest first) → runs. Course, distance and going are optional.
+  // How strong the field was: a place in a better class counts for more. An unknown class adds nothing.
+  const CLASS = { "未勝": -0.75, "1勝": -0.5, "2勝": -0.25, "3勝": 0, OP: 0.25, G3: 0.5, G2: 0.75, G1: 1 };
+
+  // "2/16芝1600良G3 5/18ダ1800重2勝" (newest first) → runs. Everything after the places is optional.
   function parsePast(text) {
     return half(text).split(/[\s,、　]+/).map(t => {
-      const m = t.match(/^(\d{1,2})\/(\d{1,2})(芝|ダ)?(\d{3,4})?(良|稍重|稍|重|不良|不)?$/);
+      const m = t.match(/^(\d{1,2})\/(\d{1,2})(芝|ダ)?(\d{3,4})?(良|稍重|稍|重|不良|不)?(未勝|[123]勝|OP|G[123])?$/);
       if (!m) return null;
       const pos = +m[1], n = +m[2];
       if (pos < 1 || n < 2 || pos > n) return null;
       const g = { "稍": "稍重", "不": "不良" }[m[5]] || m[5] || null;
-      return { pos, n, surface: m[3] || null, dist: m[4] ? +m[4] : null, going: g, perf: 1 - 2 * (pos - 1) / (n - 1) };
+      return { pos, n, surface: m[3] || null, dist: m[4] ? +m[4] : null, going: g, cls: m[6] || null, perf: 1 - 2 * (pos - 1) / (n - 1) + (CLASS[m[6]] ?? 0) };
     }).filter(Boolean).slice(0, 10);
   }
 

@@ -21,6 +21,7 @@ down({ hwd: -20 }); down({ hwd: "+20" });
   const j = mk(10, n => ({ jwin: n === 3 ? 20 : 5, kin: 56 })), k = mk(10, n => ({ kin: n === 3 ? 53 : 57 }));
   assert(winOf(j, 3) > 0.1 && winOf(k, 3) > 0.1);
 }
+up({ past: "5/10芝1600良G1" }, {}); down({ past: "5/10芝1600良未勝" }, {});
 { // a mud-lover gains on a wet track only
   const f = n => (n === 3 ? { past: "1/10芝1600重 9/10芝1600良" } : { past: "5/10芝1600良 5/10芝1600良" });
   assert(winOf({ ...mk(10, f), going: "重" }, 3) > winOf(mk(10, f), 3));

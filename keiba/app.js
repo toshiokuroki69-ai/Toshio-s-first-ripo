@@ -20,6 +20,7 @@
   const pref = { bet: "umaren", points: 6, user: {}, ...load(K.pref, {}) };
   let server = load(K.server, ""), weather = null, weatherNote = "", last = null, raceList = [];
 
+  const goingFrom = () => (race.goingSet ? (race.official ? "（JRA発表）" : "（選択）") : weather ? "（推定）" : "（仮）");
   const going = () => race.goingSet || weather?.est || "良";
   const box = no => {
     const n = Math.max(race.horses.length, ...race.horses.map(h => h.no));
@@ -42,9 +43,13 @@
           ${FIELDS.map(([k, l, t]) => `<label>${l}<input type="${t}" ${t === "number" ? 'inputmode="decimal" step="any"' : ""} data-i="${i}" data-k="${k}" value="${esc(h[k])}"></label>`).join("")}
           <label>調教<select data-i="${i}" data-k="training">${["", "A", "B", "C", "D"].map(v => `<option value="${v}"${v === (h.training || "") ? " selected" : ""}>${v || "不明"}</option>`).join("")}</select></label>
           <label class="check"><input type="checkbox" data-i="${i}" data-k="out"${h.out ? " checked" : ""}> 取消・除外</label>
-          <label class="full">近走（新しい順。着順/頭数 芝・ダ 距離 馬場）<input type="text" data-i="${i}" data-k="past" value="${esc(h.past)}" placeholder="1/16芝1600良 3/12芝1800稍"></label>
+          <label class="full">近走（新しい順。着順/頭数 芝・ダ 距離 馬場 格）<input type="text" data-i="${i}" data-k="past" value="${esc(h.past)}" placeholder="1/16芝1600良G3 3/12芝1800稍3勝"></label>
         </div>
       </details>`).join("");
+    // JRA's race id holds the numbers netkeiba uses: year, venue, meeting, day, race
+    const m = /^pw01dde01(\d{2})(\d{4})(\d{6})/.exec(race.id || "");
+    $("#oikiriLink").hidden = !m;
+    if (m) $("#oikiriLink").href = `https://race.netkeiba.com/race/oikiri.html?race_id=${m[2]}${m[1]}${m[3]}`;
     $("#btnAdd").hidden = race.horses.length >= 18;
   }
   function renderSelects() {
@@ -82,7 +87,7 @@
   function renderWeather() {
     const w = weather;
     $("#weather").textContent = w
-      ? `発走ごろの天気：${w.sky}・${Math.round(w.temp)}℃・風${w.wind.toFixed(0)}m　馬場：${going()}${race.goingSet ? "（選択）" : "（推定）"}` : weatherNote;
+      ? `発走ごろの天気：${w.sky}・${Math.round(w.temp)}℃・風${w.wind.toFixed(0)}m　馬場：${going()}${goingFrom()}` : weatherNote;
   }
 
   // ---------------- the user's own server ----------------
@@ -115,10 +120,10 @@
       const j = await call({ type: "race", id: r.id });
       if (r.venue !== race.venue || r.no !== race.raceNo) return;
       const same = race.id === r.id, old = race.horses;
-      race = { date: race.date, venue: r.venue, raceNo: r.no, id: r.id, goingSet: j.race.going || (same ? race.goingSet : ""),
+      race = { date: race.date, venue: r.venue, raceNo: r.no, id: r.id, goingSet: j.race.going || (same ? race.goingSet : ""), official: !!j.race.going,
         surface: j.race.surface, dist: j.race.dist, post: j.race.post || r.post,
-        // reloading the same race keeps the paddock marks
-        horses: j.race.horses.map(h => ({ ...h, paddock: (same && old.find(o => o.no === h.no)?.paddock) || {} })) };
+        // reloading the same race keeps what the user rated
+        horses: j.race.horses.map(h => { const o = same && old.find(x => x.no === h.no); return { ...h, paddock: o?.paddock || {}, training: o?.training || "" }; }) };
       msg.textContent = `${race.horses.length}頭を取り込みました。`;
       renderRace(); renderPaddock(); changed(); loadWeather();
     } catch (e) { msg.textContent = errText(e); }
@@ -151,9 +156,9 @@
     const picks = r.bets[pref.bet].slice(0, pref.points), sum = picks.reduce((s, x) => s + x.p, 0);
     const chips = (o, on, attr) => o.map(([k, l]) => `<button type="button" class="chip${String(k) === String(on) ? " is-on" : ""}" data-${attr}="${k}">${l}</button>`).join("");
     $("#result").innerHTML = `
-      <div class="card"><h2>${esc(race.venue)}${race.raceNo}R　${esc(race.surface)}${esc(race.dist)}　馬場 ${going()}${race.goingSet ? "" : "（推定）"}</h2>
+      <div class="card"><h2>${esc(race.venue)}${race.raceNo}R　${esc(race.surface)}${esc(race.dist)}　馬場 ${going()}${goingFrom()}</h2>
         <table class="picks rank"><thead><tr><th>馬</th><th>勝率</th><th>${r.paid}着内</th><th>単勝</th><th>期待値</th></tr></thead><tbody>${rows}</tbody></table>
-        <p class="hint">重みは仮の値で、過去のレースでは未検証です。</p>
+        <p class="hint">重みは仮の値で、過去のレースでは未検証です。人気のない馬ほど期待値が高めに出るので、1を超えていても買いの目安にはしないでください。</p>
         ${missing.length ? `<p class="hint">未入力があります（平均として計算）：${missing.join("、")}</p>` : ""}</div>
       <div class="card"><h2>買い目</h2>
         <div class="points">${chips(Object.entries(BETS), pref.bet, "bet")}</div>
@@ -216,14 +221,14 @@
   }
   const all = () => { renderRace(); renderPaddock(); changed(); };
   // another race: keep nothing of the old horses, so one race's data can never be shown under another's name
-  function otherRace() { race.id = null; race.goingSet = ""; race.horses = fresh().horses; all(); }
+  function otherRace() { Object.assign(race, { id: null, goingSet: "", official: false, dist: "", horses: fresh().horses }); all(); }
 
   document.addEventListener("change", e => {
     const t = e.target;
     if (t.id === "date" && t.value) { race.date = t.value; otherRace(); loadList(); }
     else if (t.id === "selVenue") { race.venue = t.value; otherRace(); loadWeather(); }
     else if (t.id === "selRace") { race.raceNo = +t.value; race.post = raceList.find(r => r.venue === race.venue && r.no === race.raceNo)?.post || ""; otherRace(); loadWeather(); }
-    else if (t.dataset.r) { race[t.dataset.r] = t.value; changed(); if (t.dataset.r === "post" || t.dataset.r === "surface") loadWeather(); }
+    else if (t.dataset.r) { race[t.dataset.r] = t.value; if (t.dataset.r === "goingSet") race.official = false; changed(); if (t.dataset.r === "post" || t.dataset.r === "surface") loadWeather(); }
     else if (t.dataset.k) { race.horses[+t.dataset.i][t.dataset.k] = t.type === "checkbox" ? t.checked : t.value.trim(); renderRace(); changed(); }
     else if (t.id === "videoUrl" && t.value) {
       const id = M.youtubeId(t.value);
@@ -263,6 +268,12 @@
       if (hs.length) { race.horses = hs; race.id = null; all(); }
     }
     else if (t.id === "btnSave") saveCurrent(t);
+    else if (t.id === "btnCopy") {
+      try {
+        await navigator.clipboard.writeText(await (await fetch("worker/keiba-worker.js", { cache: "no-cache" })).text());
+        $("#copyMsg").textContent = "コピーしました。";
+      } catch { $("#copyMsg").textContent = "コピーできませんでした。もう一度押してください。"; }
+    }
     else if (t.id === "btnServer") {
       let u = $("#serverUrl").value.trim().replace(/\/+$/, "");
       if (u && !/^https?:\/\//.test(u)) u = "https://" + u;
