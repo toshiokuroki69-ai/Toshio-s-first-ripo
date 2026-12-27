@@ -91,6 +91,17 @@ node kyotei/tools/fit_model.js bt.json --out kyotei/coef.js
 node kyotei/tools/backtest.js bt-other.json --app-json kyotei/data/backtest.json
 ```
 
+# パドックナビ（競馬予想） — `keiba/`
+
+近走・コース適性・馬場・調教・騎手・馬体重と、YouTubeで見たパドックの評価から、JRAのレースの勝率・印・買い目を出すアプリです。
+
+- 天気は Open-Meteo から自動で入り、過去3日の雨量から馬場状態を推定します（発表された馬場状態を選ぶとそちらを使います）
+- パドックは JRA公式チャンネルのライブ中継を表示し、歩様・気配・馬体・発汗を自分で評価します。映像の自動判定はしていません
+- 出走馬は貼り付けか手入力です。自分専用サーバー（Cloudflare Worker）からの自動取り込みは、画面側だけできています（Worker は未作成）
+- 計算の重み（`keiba/model.js` の `WEIGHTS`）は仮の値で、過去のレースでは検証していません
+- 競馬データの再配布を避けるため、出走馬などのデータはこの公開リポジトリに保存しません
+- テスト：`node keiba/tools/test.js`
+
 # せどりリサーチ（試作） — `sedori/`
 
 登録した商品（JANコード）を楽天市場で探し、Amazonで売った場合の見込み利益を計算するツールです。購入はしません。

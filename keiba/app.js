@@ -1,0 +1,289 @@
+// パドックナビ: horse-race predictor. Uses the layout and the "own server" idea of ../kyotei.
+(() => {
+  "use strict";
+  const M = window.KeibaModel;
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
+  const pct = (p, d = 0) => (p * 100).toFixed(d) + "%";
+  const K = { race: "keiba-race-v1", pref: "keiba-pref-v1", hist: "keiba-history-v1", server: "keiba-server-v1" };
+  const CHANNEL = "UCj6AKkCWS6FJqf0o5wP45eQ"; // JRA公式チャンネル (@jraofficial)
+  const BETS = { umaren: "馬連", wide: "ワイド", sanpuku: "三連複", santan: "三連単" };
+  const SLIDERS = { paddock: "パドック", training: "調教", jockey: "騎手", going: "馬場適性" };
+  const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // Japan date
+  const blank = no => ({ no, name: "", paddock: {} });
+  const fresh = () => ({ date: today(), venue: "東京", raceNo: 11, surface: "芝", dist: "", post: "", goingSet: "", horses: Array.from({ length: 8 }, (_, i) => blank(i + 1)) });
+
+  let race = load(K.race, null) || fresh();
+  const pref = { bet: "umaren", points: 6, user: {}, ...load(K.pref, {}) };
+  let server = load(K.server, ""), weather = null, weatherNote = "", last = null, raceList = [];
+
+  const going = () => race.goingSet || weather?.est || "良";
+  const box = no => {
+    const n = Math.max(race.horses.length, ...race.horses.map(h => h.no));
+    return `<span class="num sm n${M.gate(no, n)}">${no}</span>`;
+  };
+  const combo = c => `<span class="combo">${c.split("-").map(n => box(+n)).join('<span class="dash">-</span>')}</span>`;
+
+  // ---------------- race tab ----------------
+  const FIELDS = [["name", "馬名", "text"], ["jockey", "騎手", "text"], ["jwin", "騎手の勝率%", "number"], ["kin", "斤量kg", "number"],
+    ["hwd", "馬体重の増減", "text"], ["odds", "単勝オッズ", "number"]];
+  function renderRace() {
+    $("#date").value = race.date;
+    $$("[data-r]").forEach(el => { el.value = race[el.dataset.r] ?? ""; });
+    renderSelects();
+    const open = new Set($$(".horse[open]").map(d => d.dataset.no));
+    $("#horses").innerHTML = race.horses.map((h, i) => `
+      <details class="card horse${h.out ? " out" : ""}" data-no="${h.no}"${open.has(String(h.no)) ? " open" : ""}>
+        <summary>${box(h.no)}<span class="nm">${esc(h.name) || "（馬名なし）"} <small>${esc(h.jockey)}</small></span><small>${h.odds ? esc(h.odds) + "倍" : ""}</small></summary>
+        <div class="fields">
+          ${FIELDS.map(([k, l, t]) => `<label>${l}<input type="${t}" ${t === "number" ? 'inputmode="decimal" step="any"' : ""} data-i="${i}" data-k="${k}" value="${esc(h[k])}"></label>`).join("")}
+          <label>調教<select data-i="${i}" data-k="training">${["", "A", "B", "C", "D"].map(v => `<option value="${v}"${v === (h.training || "") ? " selected" : ""}>${v || "不明"}</option>`).join("")}</select></label>
+          <label class="check"><input type="checkbox" data-i="${i}" data-k="out"${h.out ? " checked" : ""}> 取消・除外</label>
+          <label class="full">近走（新しい順。着順/頭数 芝・ダ 距離 馬場）<input type="text" data-i="${i}" data-k="past" value="${esc(h.past)}" placeholder="1/16芝1600良 3/12芝1800稍"></label>
+        </div>
+      </details>`).join("");
+    $("#btnAdd").hidden = race.horses.length >= 18;
+  }
+  function renderSelects() {
+    const venues = raceList.length ? [...new Set(raceList.map(r => r.venue))] : Object.keys(M.VENUES);
+    if (!venues.includes(race.venue)) race.venue = venues[0];
+    $("#selVenue").innerHTML = venues.map(v => `<option${v === race.venue ? " selected" : ""}>${esc(v)}</option>`).join("");
+    const rs = raceList.filter(r => r.venue === race.venue);
+    const opts = rs.length ? rs : Array.from({ length: 12 }, (_, i) => ({ no: i + 1 }));
+    $("#selRace").innerHTML = opts.map(r => `<option value="${r.no}"${r.no === race.raceNo ? " selected" : ""}>${r.no}R ${esc(r.post)}</option>`).join("");
+  }
+  function changed() { save(K.race, race); renderResult(); }
+
+  // ---------------- weather (Open-Meteo, no key needed) ----------------
+  let weatherJob = 0;
+  async function loadWeather() {
+    const job = ++weatherJob, at = M.VENUES[race.venue];
+    weather = null; weatherNote = "天気を読み込み中…"; renderWeather();
+    try {
+      const from = new Date(Date.parse(race.date) - 3 * 864e5).toISOString().slice(0, 10);
+      const q = new URLSearchParams({ latitude: at[0], longitude: at[1], timezone: "Asia/Tokyo", wind_speed_unit: "ms",
+        hourly: "temperature_2m,precipitation,weather_code,wind_speed_10m", start_date: from, end_date: race.date });
+      const res = await fetch("https://api.open-meteo.com/v1/forecast?" + q);
+      if (!res.ok) throw new Error(res.status);
+      const w = M.readWeather(await res.json(), race.date, race.post);
+      if (job !== weatherJob) return;
+      if (!w) throw new Error("no data");
+      weather = { ...w, est: M.estimateGoing(w.rain, race.surface).going };
+      weatherNote = "";
+    } catch {
+      if (job !== weatherJob) return;
+      weatherNote = "天気を読み込めませんでした。馬場状態を選んでください（未選択なら良で計算）。";
+    }
+    renderWeather(); renderResult();
+  }
+  function renderWeather() {
+    const w = weather;
+    $("#weather").textContent = w
+      ? `発走ごろの天気：${w.sky}・${Math.round(w.temp)}℃・風${w.wind.toFixed(0)}m　馬場：${going()}${race.goingSet ? "（選択）" : "（推定）"}` : weatherNote;
+  }
+
+  // ---------------- the user's own server ----------------
+  async function call(params) {
+    const j = await (await fetch(`${server}?${new URLSearchParams(params)}`)).json();
+    if (!j.ok) throw new Error(j.error || "取り込めませんでした。");
+    return j;
+  }
+  const errText = e => (e instanceof TypeError || e instanceof SyntaxError ? "つながりませんでした。電波かサーバーのアドレスを確認してください。" : e.message);
+  async function loadList() {
+    raceList = [];
+    const date = race.date;
+    if (server) {
+      try {
+        const j = await call({ type: "races", date: date.replace(/-/g, "") });
+        if (date !== race.date) return;
+        raceList = j.races;
+        $("#loadMsg").textContent = raceList.length ? "" : "この日の開催はありません。";
+      } catch (e) { $("#loadMsg").textContent = errText(e); }
+    }
+    renderSelects(); loadWeather();
+  }
+  async function loadRace() {
+    const msg = $("#loadMsg");
+    if (!server) { msg.textContent = "自動取り込みには、最初に「使い方」タブでサーバーの設定が必要です。"; return; }
+    const r = raceList.find(x => x.venue === race.venue && x.no === race.raceNo);
+    if (!r) { msg.textContent = "この日のレース一覧にありません。日付を選び直してください。"; return; }
+    msg.textContent = "取り込み中…";
+    try {
+      const j = await call({ type: "race", id: r.id });
+      if (r.venue !== race.venue || r.no !== race.raceNo) return;
+      const same = race.id === r.id, old = race.horses;
+      race = { date: race.date, venue: r.venue, raceNo: r.no, id: r.id, goingSet: j.race.going || (same ? race.goingSet : ""),
+        surface: j.race.surface, dist: j.race.dist, post: j.race.post || r.post,
+        // reloading the same race keeps the paddock marks
+        horses: j.race.horses.map(h => ({ ...h, paddock: (same && old.find(o => o.no === h.no)?.paddock) || {} })) };
+      msg.textContent = `${race.horses.length}頭を取り込みました。`;
+      renderRace(); renderPaddock(); changed(); loadWeather();
+    } catch (e) { msg.textContent = errText(e); }
+  }
+
+  // ---------------- paddock tab ----------------
+  function showVideo(src) {
+    $("#player").innerHTML = `<iframe src="${src}" title="パドック映像" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    $("#videoMsg").textContent = "映らないときは「YouTubeで開く」から見てください。中継は20〜30秒ほど遅れて届きます。";
+  }
+  const STATE = { 0: "－", 1: "◎", "-1": "✕" };
+  function renderPaddock() {
+    $("#paddockList").innerHTML = race.horses.map((h, i) => (h.out ? "" : `<div class="pad-row"><div class="pad-name">${box(h.no)}${esc(h.name) || h.no + "番"}</div>
+      <div class="pad-btns">${M.PADDOCK.map(([k, l]) => { const v = h.paddock?.[k] || 0; return `<button type="button" class="v${v}" data-p="${i}" data-key="${k}">${l} ${STATE[v]}</button>`; }).join("")}</div></div>`)).join("");
+  }
+
+  // ---------------- prediction tab ----------------
+  function why(parts) {
+    return Object.entries(parts).filter(([, v]) => Math.abs(v) >= 0.08).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4)
+      .map(([k, v]) => `${M.LABELS[k]}${v > 0 ? "＋" : "－"}`).join("　") || "目立つ材料なし";
+  }
+  function renderResult() {
+    renderWeather();
+    const r = M.predict({ ...race, going: going() }, pref.user);
+    last = r;
+    if (!r) { $("#result").innerHTML = '<div class="card"><p class="empty">「レース」タブで3頭以上の馬を入れると、予想が出ます。</p></div>'; return; }
+    const missing = Object.entries(r.filled).filter(([, n]) => n < r.n).map(([k, n]) => `${k}${n}/${r.n}頭`);
+    const rows = r.rows.map(x => `<tr><td><span class="mark">${x.mark}</span> ${box(x.no)} ${esc(x.name)}</td><td>${pct(x.win, 1)}</td><td>${pct(x.place)}</td><td>${x.odds ?? "—"}</td><td>${x.ev == null ? "—" : x.ev.toFixed(2)}</td></tr>
+      <tr><td class="why" colspan="5">${why(x.parts)}</td></tr>`).join("");
+    const picks = r.bets[pref.bet].slice(0, pref.points), sum = picks.reduce((s, x) => s + x.p, 0);
+    const chips = (o, on, attr) => o.map(([k, l]) => `<button type="button" class="chip${String(k) === String(on) ? " is-on" : ""}" data-${attr}="${k}">${l}</button>`).join("");
+    $("#result").innerHTML = `
+      <div class="card"><h2>${esc(race.venue)}${race.raceNo}R　${esc(race.surface)}${esc(race.dist)}　馬場 ${going()}${race.goingSet ? "" : "（推定）"}</h2>
+        <table class="picks rank"><thead><tr><th>馬</th><th>勝率</th><th>${r.paid}着内</th><th>単勝</th><th>期待値</th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="hint">重みは仮の値で、過去のレースでは未検証です。</p>
+        ${missing.length ? `<p class="hint">未入力があります（平均として計算）：${missing.join("、")}</p>` : ""}</div>
+      <div class="card"><h2>買い目</h2>
+        <div class="points">${chips(Object.entries(BETS), pref.bet, "bet")}</div>
+        <div class="points">${chips([1, 3, 6, 10, 15].map(n => [n, n + "点"]), pref.points, "points")}</div>
+        <table class="picks"><thead><tr><th>${BETS[pref.bet]}</th><th>確率</th></tr></thead><tbody>${picks.map(x => `<tr><td>${combo(x.c)}</td><td>${pct(x.p, 1)}</td></tr>`).join("")}</tbody></table>
+        ${pref.bet === "wide" ? "" : `<p class="hint">どれかが当たる確率は合わせて ${pct(sum)}（この計算での見込み）</p>`}</div>
+      <button id="btnSave" class="primary" type="button" style="margin-bottom:12px">この予想を履歴に保存</button>`;
+  }
+  function renderSliders() {
+    $("#sliders").innerHTML = Object.entries(SLIDERS).map(([k, l]) => `<label class="slider"><span>${l}<b>${pref.user[k] ?? 1}倍</b></span>
+      <input type="range" min="0" max="3" step="0.5" data-s="${k}" value="${pref.user[k] ?? 1}"></label>`).join("");
+  }
+
+  // ---------------- history ----------------
+  const isHit = (h, res) => {
+    const s = a => [...a].sort((x, y) => x - y).join("-");
+    const won = { umaren: [s(res.slice(0, 2))], sanpuku: [s(res)], santan: [res.join("-")], wide: [s([res[0], res[1]]), s([res[0], res[2]]), s([res[1], res[2]])] }[h.bet];
+    return h.buys.some(b => won.includes(b));
+  };
+  function renderHistory() {
+    const hist = load(K.hist, []), done = hist.filter(h => h.result);
+    const tan = done.filter(h => h.top === h.result[0]), fuku = done.filter(h => h.result.slice(0, h.paid).includes(h.top)), hit = done.filter(h => isHit(h, h.result));
+    const priced = done.filter(h => h.topOdds), back = priced.reduce((s, h) => s + (h.top === h.result[0] ? h.topOdds : 0), 0);
+    const stat = (l, a) => `<div class="stat"><div class="lab">${l}</div><div class="val">${done.length ? pct(a.length / done.length) : "—"}</div><div class="sub">${a.length} / ${done.length}レース</div></div>`;
+    $("#stats").innerHTML = `<div class="card"><h2>成績</h2><div class="summary">${stat("◎が1着", tan)}${stat("◎が複勝圏", fuku)}${stat("買い目が的中", hit)}
+      <div class="stat"><div class="lab">◎の単勝 回収率</div><div class="val">${priced.length ? pct(back / priced.length) : "—"}</div><div class="sub">保存時のオッズで計算</div></div></div></div>`;
+    $("#historyList").innerHTML = hist.map(h => `<div class="card hist-item"><div class="hist-top"><strong>${esc(h.label)}</strong><span class="when">${esc(h.date)}</span></div>
+      <div>◎${h.top} ${esc(h.topName)} ${h.result ? (isHit(h, h.result) ? '<span class="hit">的中</span>' : '<span class="miss">不的中</span>') : ""}</div>
+      <div class="hist-buys">${BETS[h.bet]}（${h.buys.length}点）：${esc(h.buys.join(", "))}</div>
+      <div class="hist-res"><input type="text" placeholder="結果 例 5-12-3" value="${h.result ? h.result.join("-") : ""}" aria-label="結果"><button class="ghost" data-res="${h.id}">記録</button><button class="del" data-del="${h.id}">削除</button></div></div>`).join("") || '<div class="empty">まだ保存した予想はありません</div>';
+  }
+  function saveCurrent(btn) {
+    const t = last.rows[0], hist = load(K.hist, []);
+    hist.unshift({ id: Date.now().toString(36), date: race.date, label: `${race.venue} ${race.raceNo}R`, top: t.no, topName: t.name, topOdds: t.odds, paid: last.paid,
+      bet: pref.bet, buys: last.bets[pref.bet].slice(0, pref.points).map(x => x.c), result: null });
+    save(K.hist, hist.slice(0, 300));
+    btn.textContent = "保存しました（履歴タブで結果を入力）"; btn.disabled = true;
+  }
+
+  function sample() {
+    const T = `1,ミホンアルファ,見本 一郎,56,14,B,+2,4.8,2/16芝1600良 4/14芝1800良 1/12芝1600稍
+2,ミホンブラボー,見本 二郎,56,8,A,-4,9.5,5/16芝1600良 3/15芝1400重 2/13芝1600重
+3,ミホンチャーリー,見本 三郎,54,5,C,0,28,9/16芝2000良 8/14ダ1800良 6/12芝1800良
+4,ミホンデルタ,見本 四郎,57,21,A,+4,2.3,1/16芝1600良 1/14芝1600良 3/18芝1800良
+5,ミホンエコー,見本 五郎,56,6,B,+14,17,3/12芝1200良 7/16芝1600稍 5/15芝1400良
+6,ミホンフォックス,見本 六郎,54,10,B,-2,7.2,2/14芝1600稍 6/16芝1600良 2/12芝1800重
+7,ミホンゴルフ,見本 七郎,56,4,D,-12,52,14/16芝1600良 10/13芝1800良 11/15芝1600良
+8,ミホンホテル,見本 八郎,56,9,C,+6,13,4/16芝1800良 5/14芝1600良 8/16芝2000良`;
+    race = { ...fresh(), dist: 1600, post: "15:40", horses: M.parseTable(T) };
+    $("#loadMsg").textContent = "架空の見本を入れました。「予想」タブを見てください。";
+  }
+
+  // ---------------- events ----------------
+  function switchTab(name) {
+    $$(".tab").forEach(t => t.classList.toggle("is-on", t.dataset.tab === name));
+    $$(".pane").forEach(p => p.classList.toggle("is-on", p.id === "tab-" + name));
+    if (name === "history") renderHistory();
+    if (name === "paddock") renderPaddock();
+    window.scrollTo(0, 0);
+  }
+  const all = () => { renderRace(); renderPaddock(); changed(); };
+  // another race: keep nothing of the old horses, so one race's data can never be shown under another's name
+  function otherRace() { race.id = null; race.goingSet = ""; race.horses = fresh().horses; all(); }
+
+  document.addEventListener("change", e => {
+    const t = e.target;
+    if (t.id === "date" && t.value) { race.date = t.value; otherRace(); loadList(); }
+    else if (t.id === "selVenue") { race.venue = t.value; otherRace(); loadWeather(); }
+    else if (t.id === "selRace") { race.raceNo = +t.value; race.post = raceList.find(r => r.venue === race.venue && r.no === race.raceNo)?.post || ""; otherRace(); loadWeather(); }
+    else if (t.dataset.r) { race[t.dataset.r] = t.value; changed(); if (t.dataset.r === "post" || t.dataset.r === "surface") loadWeather(); }
+    else if (t.dataset.k) { race.horses[+t.dataset.i][t.dataset.k] = t.type === "checkbox" ? t.checked : t.value.trim(); renderRace(); changed(); }
+    else if (t.id === "videoUrl" && t.value) {
+      const id = M.youtubeId(t.value);
+      if (id) showVideo(`https://www.youtube-nocookie.com/embed/${id}?playsinline=1`); else $("#videoMsg").textContent = "YouTubeの動画のアドレスを入れてください。";
+    }
+  });
+  document.addEventListener("input", e => {
+    const k = e.target.dataset.s;
+    if (!k) return;
+    pref.user[k] = +e.target.value; $("b", e.target.parentElement).textContent = pref.user[k] + "倍";
+    save(K.pref, pref); renderResult();
+  });
+  document.addEventListener("click", async e => {
+    const t = e.target.closest("button"); if (!t) return;
+    const d = t.dataset;
+    if (d.tab) switchTab(d.tab);
+    else if (d.p) {
+      const h = race.horses[+d.p], v = h.paddock?.[d.key] || 0;
+      h.paddock = { ...h.paddock, [d.key]: v === 0 ? 1 : v === 1 ? -1 : 0 };
+      const nv = h.paddock[d.key];
+      t.className = "v" + nv; t.textContent = `${M.PADDOCK.find(x => x[0] === d.key)[1]} ${STATE[nv]}`;
+      changed();
+    }
+    else if (d.bet) { pref.bet = d.bet; save(K.pref, pref); renderResult(); }
+    else if (d.points) { pref.points = +d.points; save(K.pref, pref); renderResult(); }
+    else if (t.id === "btnLoad") loadRace();
+    else if (t.id === "btnLive") showVideo(`https://www.youtube.com/embed/live_stream?channel=${CHANNEL}&playsinline=1`);
+    else if (t.id === "btnSample" || t.id === "btnClear") {
+      if (race.horses.some(h => h.name) && !confirm("今の入力を消して入れ替えますか？")) return;
+      if (t.id === "btnSample") sample(); else { race = fresh(); $("#loadMsg").textContent = ""; }
+      all(); loadWeather();
+    }
+    else if (t.id === "btnAdd") { race.horses.push(blank(Math.max(0, ...race.horses.map(h => h.no)) + 1)); all(); }
+    else if (t.id === "btnPaste") {
+      const hs = M.parseTable($("#paste").value);
+      $("#pasteMsg").textContent = hs.length ? `${hs.length}頭を入れました。` : "読み取れる行がありませんでした。";
+      if (hs.length) { race.horses = hs; race.id = null; all(); }
+    }
+    else if (t.id === "btnSave") saveCurrent(t);
+    else if (t.id === "btnServer") {
+      let u = $("#serverUrl").value.trim().replace(/\/+$/, "");
+      if (u && !/^https?:\/\//.test(u)) u = "https://" + u;
+      if (!u) { server = ""; save(K.server, ""); $("#serverMsg").textContent = "アドレスを消しました。"; return; }
+      $("#serverMsg").textContent = "テスト中…";
+      const before = server; server = u;
+      try { await call({}); save(K.server, u); $("#serverMsg").textContent = "成功！「レース」タブで取り込めます。"; loadList(); }
+      catch (x) { server = before; $("#serverMsg").textContent = errText(x); }
+    }
+    else if (d.res || d.del) {
+      const hist = load(K.hist, []), i = hist.findIndex(h => h.id === (d.res || d.del));
+      if (d.res) {
+        const r = (t.parentElement.querySelector("input").value.normalize("NFKC").match(/\d+/g) || []).map(Number).slice(0, 3);
+        if (r.length < 3 || new Set(r).size < 3 || r.some(n => n < 1 || n > 18)) { alert("結果は「5-12-3」のように1〜3着の馬番を入れてください"); return; }
+        hist[i].result = r;
+      } else { if (!confirm("この予想を削除しますか？")) return; hist.splice(i, 1); }
+      save(K.hist, hist); renderHistory();
+    }
+  });
+
+  $("#serverUrl").value = server;
+  renderRace(); renderPaddock(); renderSliders(); renderResult(); loadList();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();

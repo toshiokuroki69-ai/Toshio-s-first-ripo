@@ -1,0 +1,37 @@
+/* additions to ../kyotei/app.css */
+:root { --top: #1c4a33; --accent: #1b7a4b; --accent-soft: #e0f2e8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --top: #12301f; --accent: #2f9e66; --accent-soft: #17382a; } }
+.tab { font-size: 14px; }
+.tab.is-on { border-bottom-color: #9be3bb; }
+.gap { margin-top: 10px; }
+.wide { width: 100%; }
+.loader-row { grid-template-columns: 1.4fr 1fr 1fr; }
+input[type="date"], input[type="time"], input[type="url"], textarea {
+  width: 100%; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 16px;
+}
+summary { cursor: pointer; font-weight: 700; }
+.flat { padding: 0 0 8px; }
+.fields .full { grid-column: 1 / -1; }
+#weather { margin: 4px 0 0; }
+.horse { padding: 0; }
+.horse summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+.horse summary .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.horse summary small { color: var(--dim); font-weight: 400; }
+.horse.out summary { opacity: .5; text-decoration: line-through; }
+.check { flex-direction: row !important; align-items: center; }
+.n7 { background: #f08a24; color: #111; } .n8 { background: #f29ab8; color: #111; }
+#player { position: sticky; top: calc(env(safe-area-inset-top) + 88px); z-index: 4; margin-bottom: 12px; }
+#player iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; display: block; }
+.pad-row { border-top: 1px solid var(--line); padding: 8px 0; }
+.pad-name { display: flex; gap: 8px; align-items: center; font-weight: 700; margin-bottom: 6px; }
+.pad-btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pad-btns button { min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-size: 13px; padding: 4px; cursor: pointer; }
+.pad-btns .v1 { border-color: var(--good); color: var(--good); font-weight: 700; }
+.pad-btns .v-1 { border-color: var(--bad); color: var(--bad); font-weight: 700; }
+.rank td { vertical-align: top; }
+.rank .why { font-size: 12px; color: var(--dim); text-align: left; padding-top: 0; border-top: 0; white-space: normal; }
+.mark { font-size: 18px; font-weight: 800; }
+.slider { display: block; margin-top: 10px; font-size: 14px; }
+.slider span { display: flex; justify-content: space-between; }
+.rank .num { display: inline-grid; vertical-align: middle; }
+.rank tr td:first-child { white-space: normal; }

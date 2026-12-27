@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>パドックナビ</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="パドックナビ">
+<meta name="theme-color" content="#1c4a33">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="../kyotei/app.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <h1>パドックナビ <small>競馬予想</small></h1>
+  <nav class="tabs" role="tablist">
+    <button class="tab is-on" data-tab="race" role="tab">レース</button>
+    <button class="tab" data-tab="paddock" role="tab">パドック</button>
+    <button class="tab" data-tab="predict" role="tab">予想</button>
+    <button class="tab" data-tab="history" role="tab">履歴</button>
+    <button class="tab" data-tab="help" role="tab">使い方</button>
+  </nav>
+</header>
+<main>
+  <section id="tab-race" class="pane is-on">
+    <div class="card">
+      <h2>レースを選ぶ</h2>
+      <div class="loader-row">
+        <input id="date" type="date" aria-label="日付">
+        <select id="selVenue" aria-label="競馬場"></select>
+        <select id="selRace" aria-label="レース"></select>
+      </div>
+      <button id="btnLoad" class="primary gap" type="button">出走馬と当日の情報を取り込む</button>
+      <p class="hint" id="loadMsg" role="status"></p>
+      <div class="points gap">
+        <button id="btnSample" class="ghost" type="button">見本を入れる</button>
+        <button id="btnClear" class="ghost" type="button">全部消す</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>コース・天気・馬場</h2>
+      <div class="fields flat">
+        <label>芝・ダート<select data-r="surface"><option>芝</option><option>ダ</option></select></label>
+        <label>距離 m<input data-r="dist" type="number" inputmode="numeric" placeholder="1600"></label>
+        <label>発走<input data-r="post" type="time"></label>
+      </div>
+      <div class="fields flat">
+        <label class="full">馬場状態<select data-r="goingSet"><option value="">自動（天気から推定）</option><option>良</option><option>稍重</option><option>重</option><option>不良</option></select></label>
+      </div>
+      <p id="weather" role="status"></p>
+    </div>
+    <details class="card">
+      <summary>表を貼り付けて入れる</summary>
+      <p class="hint">1行に1頭、カンマかタブ区切り：馬番, 馬名, 騎手, 斤量, 騎手勝率%, 調教(A〜D), 馬体重増減, 単勝, 近走</p>
+      <textarea id="paste" rows="4" placeholder="1, 馬名, 騎手名, 56, 12.5, A, +4, 3.2, 1/16芝1600良 3/12芝1800稍"></textarea>
+      <button id="btnPaste" class="ghost" type="button">この表を使う</button>
+      <p class="hint" id="pasteMsg" role="status"></p>
+    </details>
+    <div id="horses"></div>
+    <button id="btnAdd" class="ghost wide" type="button">馬を1頭増やす</button>
+  </section>
+
+  <section id="tab-paddock" class="pane">
+    <div id="player"><button id="btnLive" class="primary" type="button">JRA公式のライブ中継を表示</button></div>
+    <div class="card">
+      <a class="ghost link-btn" target="_blank" rel="noopener" href="https://www.youtube.com/@jraofficial/streams">YouTubeで開く ↗</a>
+      <label class="field-label">別の動画を見る（YouTubeのアドレス）<input id="videoUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…"></label>
+      <p class="hint" id="videoMsg" role="status">中継は中央競馬の開催日だけです。20〜30秒ほど遅れて届きます。</p>
+    </div>
+    <div class="card">
+      <h2>馬の状態</h2>
+      <p class="hint">押すたびに － → ◎良い → ✕悪い と変わり、予想に反映されます。</p>
+      <div id="paddockList"></div>
+    </div>
+  </section>
+
+  <section id="tab-predict" class="pane">
+    <div id="result"></div>
+    <div class="card">
+      <h2>重視する度合い</h2>
+      <div id="sliders"></div>
+    </div>
+  </section>
+
+  <section id="tab-history" class="pane"><div id="stats"></div><div id="historyList"></div></section>
+
+  <section id="tab-help" class="pane">
+    <div class="card prose">
+      <h2>使い方</h2>
+      <ol>
+        <li><b>レース</b>：日付・競馬場・レースを選んで「取り込む」を押します。</li>
+        <li><b>パドック</b>：映像を見ながら、各馬の歩様・気配・馬体・発汗を押して評価します。</li>
+        <li><b>予想</b>：印・勝率・買い目を見ます。発走前にもう一度取り込むと、馬体重・オッズ・馬場が新しくなります。</li>
+        <li><b>履歴</b>：保存した予想に結果を入れると、的中率がたまります。</li>
+      </ol>
+      <h2>予想の中身</h2>
+      <ul>
+        <li><b>近走</b>：着順と頭数。新しいレースほど重く見ます。</li>
+        <li><b>コース適性</b>：芝・ダートと距離（前後200m）が同じレースでの成績</li>
+        <li><b>馬場適性</b>：今日が稍重・重・不良のとき、過去の道悪での成績</li>
+        <li><b>調教</b>：A〜Dの評価</li>
+        <li><b>騎手</b>：勝率</li>
+        <li><b>斤量・馬体重</b>：斤量の差と、9kg以上の増減</li>
+        <li><b>パドック</b>：自分でつけた評価</li>
+      </ul>
+      <p><b>計算の重みは仮の値で、過去のレースではまだ検証していません。</b>どれくらい当たるかは未確認です。履歴で確かめながら使ってください。</p>
+      <h2>天気と馬場</h2>
+      <p>天気は <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> から自動で入ります。馬場は過去3日の雨量からの推定です。JRAの発表とちがうときは、発表のほうを選んでください。</p>
+      <h2>パドックについて</h2>
+      <p>映像からの自動判定はしていません。見た印象を自分で入れる方式です。</p>
+      <h2>自動取り込みの設定</h2>
+      <p>自分専用サーバー（Cloudflare Worker）のアドレスを入れると、出走馬などを取り込めます。なくても、貼り付けと手入力で使えます。</p>
+      <label class="field-label">サーバーのアドレス<input id="serverUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://keiba.〇〇.workers.dev"></label>
+      <button id="btnServer" class="primary gap" type="button">保存してテスト</button>
+      <p class="hint" id="serverMsg" role="status"></p>
+      <h2>期待値</h2>
+      <p>単勝を100円買ったとき、平均でいくら戻るかの見込みです（0.80なら80円）。単勝は約20%引かれて払い戻されるので、ふつうは0.8前後です。</p>
+      <p class="hint">予想は参考です。馬券は20歳になってから、無理のない範囲で楽しんでください。</p>
+    </div>
+  </section>
+</main>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
