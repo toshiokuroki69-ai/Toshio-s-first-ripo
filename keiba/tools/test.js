@@ -22,6 +22,14 @@ down({ hwd: -20 }); down({ hwd: "+20" });
   assert(winOf(j, 3) > 0.1 && winOf(k, 3) > 0.1);
 }
 up({ past: "5/10芝1600良G1" }, {}); down({ past: "5/10芝1600良未勝" }, {});
+{ // pace: one front-runner is helped when nobody else wants the lead, hurt when many do
+  const past = c => ({ past: `5/10芝1600良@${c} 5/10芝1600良@${c}` });
+  const slow = mk(10, n => past(n === 3 ? 1 : 7)), high = mk(10, n => past(n <= 5 ? 1 : 9));
+  assert.strictEqual(M.predict(slow).pace.label, "スローペース"); assert(winOf(slow, 3) > 0.1);
+  assert.strictEqual(M.predict(high).pace.label, "ハイペース"); assert(winOf(high, 3) < 0.1 && winOf(high, 9) > 0.1);
+  assert.strictEqual(M.predict(high).rows.find(r => r.no === 3).style, "逃げ");
+  assert.strictEqual(M.predict(mk(10)).pace, null);
+}
 { // a mud-lover gains on a wet track only
   const f = n => (n === 3 ? { past: "1/10芝1600重 9/10芝1600良" } : { past: "5/10芝1600良 5/10芝1600良" });
   assert(winOf({ ...mk(10, f), going: "重" }, 3) > winOf(mk(10, f), 3));

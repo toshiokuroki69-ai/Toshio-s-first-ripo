@@ -1,7 +1,9 @@
 // パドックナビ — 出走馬・当日情報の取り込み用 Cloudflare Worker（自分専用）
-// アプリのボタンが押されたときだけ、JRA公式サイトのページを読みます。データは保存も再配布もしません。
+// アプリのボタンが押されたときだけ、JRA公式サイトと、netkeibaの調教評価のページを読みます。
+// 私的利用のためのものです。データは保存も再配布もしません。サーバーのアドレスは人に教えないでください。
+// version 2（調教評価と、展開予想のための通過順位を追加）
 //   ?type=races&date=YYYYMMDD → その日のレース一覧
-//   ?type=race&id=..          → 出走馬・騎手（勝率）・斤量・馬体重・単勝・近4走と、発表された馬場
+//   ?type=race&id=..          → 出走馬・騎手（勝率）・斤量・馬体重・単勝・近4走・調教評価と、発表された馬場
 // 自分以外の公開サイトから使われないよう、決まったアプリからの呼び出しにしか答えません。
 
 const APP_ORIGINS = ["https://toshiokuroki69-ai.github.io"];
@@ -51,11 +53,23 @@ async function races(date) {
 }
 
 async function race(id) {
-  const [html, rates] = await Promise.all([page("accessD.html", id, 30), winRates().catch(() => ({}))]);
+  const [html, rates, grades] = await Promise.all([page("accessD.html", id, 30), winRates().catch(() => ({})), training(id).catch(() => ({}))]);
   const r = parseRace(html);
   if (!r.horses.length) throw new Known("出馬表がまだ出ていないか、ページの形が変わりました");
-  for (const h of r.horses) { h.jwin = rates[h.jid] ?? ""; delete h.jid; }
+  for (const h of r.horses) { h.jwin = rates[h.jid] ?? ""; h.training = grades[h.no] ?? ""; delete h.jid; }
   return r;
+}
+
+// training grades (A-D) by horse number; one page per race, kept for an hour, and the race loads without it if it fails
+async function training(id) {
+  const key = "training " + id, kept = memory.get(key);
+  if (kept && Date.now() < kept.until) return kept.grades;
+  const race = id.slice(11, 15) + id.slice(9, 11) + id.slice(15, 21); // year, venue, meeting, day, race
+  const res = await fetch(`https://race.netkeiba.com/race/oikiri.html?race_id=${race}`, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(6000) });
+  if (!res.ok) return {};
+  const grades = parseTraining(await res.text());
+  if (Object.keys(grades).length) memory.set(key, { grades, until: Date.now() + 3600e3 });
+  return grades;
 }
 
 // this year's win rates of the leading 100 jockeys (changes once a day at most)
@@ -92,6 +106,15 @@ export function parseRates(html) {
   return out;
 }
 
+export function parseTraining(html) {
+  const out = {};
+  for (const row of html.split(/<tr[^>]*HorseList[^>]*>/).slice(1)) {
+    const no = row.match(/class="Umaban"[^>]*>\s*(\d{1,2})\s*</)?.[1], g = row.match(/class="Rank_[^"]*"[^>]*>\s*([A-D])\s*</)?.[1];
+    if (no && g) out[no] = g;
+  }
+  return out;
+}
+
 export function parseRace(html) {
   const course = pick(html, /<div class="cell course">([\s\S]*?)<\/div>/);
   const surface = /ダート/.test(course) && !/芝/.test(course) ? "ダ" : "芝";
@@ -116,14 +139,15 @@ export function parseRace(html) {
     going: ["良", "稍重", "重", "不良"].find(g => g === goings[surface === "ダ" ? "ダート" : "芝"]) || null, sky: goings["天候"] || null, horses };
 }
 
-// one past run → "着順/頭数 芝ダ 距離 馬場 格", e.g. 5/18芝2400良G1
+// one past run → "着順/頭数 芝ダ 距離 馬場 格 @最初のコーナーの順位", e.g. 5/18芝2400良G1@3
 function run(td) {
   const pos = parseInt(pick(td, /<div class="place">([\s\S]*?)<\/div>/), 10), n = parseInt(pick(td, /<span class="max">([\s\S]*?)<\/span>/), 10);
   if (!(pos > 0 && n > 1)) return null;
   const d = pick(td, /<span class="dist">([\s\S]*?)<\/span>/).replace(",", "");
   const s = /障/.test(d) ? "" : /ダ/.test(d) ? "ダ" : /芝/.test(d) ? "芝" : "";
+  const corner = s && td.match(/<div class="corner_list">[\s\S]*?<li[^>]*>\s*(\d{1,2})\s*</)?.[1];
   const g = pick(td, /<span class="condition">([\s\S]*?)<\/span>/);
-  return `${pos}/${n}${s}${s ? d.match(/\d{3,4}/)?.[0] || "" : ""}${["良", "稍重", "重", "不良"].includes(g) ? g : ""}${s ? grade(td) : ""}`;
+  return `${pos}/${n}${s}${s ? d.match(/\d{3,4}/)?.[0] || "" : ""}${["良", "稍重", "重", "不良"].includes(g) ? g : ""}${s ? grade(td) : ""}${corner ? "@" + corner : ""}`;
 }
 function grade(td) {
   const cell = td.match(/<div class="r_class">([\s\S]*?)<\/div>/)?.[1] || "";

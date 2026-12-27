@@ -11,7 +11,7 @@
   const K = { race: "keiba-race-v1", pref: "keiba-pref-v1", hist: "keiba-history-v1", server: "keiba-server-v1" };
   const CHANNEL = "UCj6AKkCWS6FJqf0o5wP45eQ"; // JRA公式チャンネル (@jraofficial)
   const BETS = { umaren: "馬連", wide: "ワイド", sanpuku: "三連複", santan: "三連単" };
-  const SLIDERS = { paddock: "パドック", training: "調教", jockey: "騎手", going: "馬場適性" };
+  const SLIDERS = { paddock: "パドック", training: "調教", jockey: "騎手", going: "馬場適性", pace: "展開" };
   const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // Japan date
   const blank = no => ({ no, name: "", paddock: {} });
   const fresh = () => ({ date: today(), venue: "東京", raceNo: 11, surface: "芝", dist: "", post: "", goingSet: "", horses: Array.from({ length: 8 }, (_, i) => blank(i + 1)) });
@@ -43,7 +43,7 @@
           ${FIELDS.map(([k, l, t]) => `<label>${l}<input type="${t}" ${t === "number" ? 'inputmode="decimal" step="any"' : ""} data-i="${i}" data-k="${k}" value="${esc(h[k])}"></label>`).join("")}
           <label>調教<select data-i="${i}" data-k="training">${["", "A", "B", "C", "D"].map(v => `<option value="${v}"${v === (h.training || "") ? " selected" : ""}>${v || "不明"}</option>`).join("")}</select></label>
           <label class="check"><input type="checkbox" data-i="${i}" data-k="out"${h.out ? " checked" : ""}> 取消・除外</label>
-          <label class="full">近走（新しい順。着順/頭数 芝・ダ 距離 馬場 格）<input type="text" data-i="${i}" data-k="past" value="${esc(h.past)}" placeholder="1/16芝1600良G3 3/12芝1800稍3勝"></label>
+          <label class="full">近走（新しい順。着順/頭数 芝・ダ 距離 馬場 格 @最初のコーナーの順位）<input type="text" data-i="${i}" data-k="past" value="${esc(h.past)}" placeholder="1/16芝1600良G3 3/12芝1800稍3勝"></label>
         </div>
       </details>`).join("");
     // JRA's race id holds the numbers netkeiba uses: year, venue, meeting, day, race
@@ -123,7 +123,7 @@
       race = { date: race.date, venue: r.venue, raceNo: r.no, id: r.id, goingSet: j.race.going || (same ? race.goingSet : ""), official: !!j.race.going,
         surface: j.race.surface, dist: j.race.dist, post: j.race.post || r.post,
         // reloading the same race keeps what the user rated
-        horses: j.race.horses.map(h => { const o = same && old.find(x => x.no === h.no); return { ...h, paddock: o?.paddock || {}, training: o?.training || "" }; }) };
+        horses: j.race.horses.map(h => { const o = same && old.find(x => x.no === h.no); return { ...h, paddock: o?.paddock || {}, training: o?.trainingSet || !h.training ? o?.training || "" : h.training, trainingSet: !!o?.trainingSet }; }) };
       msg.textContent = `${race.horses.length}頭を取り込みました。`;
       renderRace(); renderPaddock(); changed(); loadWeather();
     } catch (e) { msg.textContent = errText(e); }
@@ -152,11 +152,12 @@
     if (!r) { $("#result").innerHTML = '<div class="card"><p class="empty">「レース」タブで3頭以上の馬を入れると、予想が出ます。</p></div>'; return; }
     const missing = Object.entries(r.filled).filter(([, n]) => n < r.n).map(([k, n]) => `${k}${n}/${r.n}頭`);
     const rows = r.rows.map(x => `<tr><td><span class="mark">${x.mark}</span> ${box(x.no)} ${esc(x.name)}</td><td>${pct(x.win, 1)}</td><td>${pct(x.place)}</td><td>${x.odds ?? "—"}</td><td>${x.ev == null ? "—" : x.ev.toFixed(2)}</td></tr>
-      <tr><td class="why" colspan="5">${why(x.parts)}</td></tr>`).join("");
+      <tr><td class="why" colspan="5">${x.style ? `<b>${x.style}</b>　` : ""}${why(x.parts)}</td></tr>`).join("");
     const picks = r.bets[pref.bet].slice(0, pref.points), sum = picks.reduce((s, x) => s + x.p, 0);
     const chips = (o, on, attr) => o.map(([k, l]) => `<button type="button" class="chip${String(k) === String(on) ? " is-on" : ""}" data-${attr}="${k}">${l}</button>`).join("");
     $("#result").innerHTML = `
       <div class="card"><h2>${esc(race.venue)}${race.raceNo}R　${esc(race.surface)}${esc(race.dist)}　馬場 ${going()}${goingFrom()}</h2>
+        ${r.pace ? `<p style="margin:0 0 8px"><b>展開予想：${r.pace.label}</b><br><span class="hint">${r.pace.note}（逃げ候補${r.pace.lead}頭）</span></p>` : '<p class="hint">展開は、過去走の通過順位がないため出せません。取り込んでも出ないときは、サーバーのプログラムが古いので「使い方」タブから貼り直してください。</p>'}
         <table class="picks rank"><thead><tr><th>馬</th><th>勝率</th><th>${r.paid}着内</th><th>単勝</th><th>期待値</th></tr></thead><tbody>${rows}</tbody></table>
         <p class="hint">重みは仮の値で、過去のレースでは未検証です。人気のない馬ほど期待値が高めに出るので、1を超えていても買いの目安にはしないでください。</p>
         ${missing.length ? `<p class="hint">未入力があります（平均として計算）：${missing.join("、")}</p>` : ""}</div>
@@ -239,7 +240,7 @@
     else if (t.id === "selVenue") { race.venue = t.value; otherRace(); loadWeather(); }
     else if (t.id === "selRace") { race.raceNo = +t.value; race.post = raceList.find(r => r.venue === race.venue && r.no === race.raceNo)?.post || ""; otherRace(); loadWeather(); }
     else if (t.dataset.r) { race[t.dataset.r] = t.value; if (t.dataset.r === "goingSet") race.official = false; changed(); if (t.dataset.r === "post" || t.dataset.r === "surface") loadWeather(); }
-    else if (t.dataset.k) { race.horses[+t.dataset.i][t.dataset.k] = t.type === "checkbox" ? t.checked : t.value.trim(); renderRace(); changed(); }
+    else if (t.dataset.k) { race.horses[+t.dataset.i][t.dataset.k] = t.type === "checkbox" ? t.checked : t.value.trim(); if (t.dataset.k === "training") race.horses[+t.dataset.i].trainingSet = true; renderRace(); changed(); }
     else if (t.id === "videoUrl" && t.value) {
       const id = M.youtubeId(t.value);
       if (id) showVideo(`https://www.youtube-nocookie.com/embed/${id}?playsinline=1`); else $("#videoMsg").textContent = "YouTubeの動画のアドレスを入れてください。";

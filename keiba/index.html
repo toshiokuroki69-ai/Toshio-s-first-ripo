@@ -61,7 +61,7 @@
     </details>
     <div class="card"><h2>調教の評価</h2>
       <a id="oikiriLink" class="ghost link-btn" target="_blank" rel="noopener" hidden>netkeibaの調教ページを開く ↗</a>
-      <p class="hint">調教は自動では入りません。見た評価（A〜D）を、下の各馬の「調教」で選んでください。</p></div>
+      <p class="hint">評価（A〜D）は、取り込むと自動で入ります。下の各馬の「調教」で選び直すと、そちらを優先します。</p></div>
     <div id="horses"></div>
     <button id="btnAdd" class="ghost wide" type="button">馬を1頭増やす</button>
   </section>
@@ -104,7 +104,8 @@
         <li><b>近走</b>：着順・頭数・レースの格（G1など）。新しいレースほど重く見ます。</li>
         <li><b>コース適性</b>：芝・ダートと距離（前後200m）が同じレースでの成績</li>
         <li><b>馬場適性</b>：今日が稍重・重・不良のとき、過去の道悪での成績</li>
-        <li><b>調教</b>：A〜Dの評価（自分で選びます）</li>
+        <li><b>展開</b>：過去走の最初のコーナーの順位から脚質（逃げ・先行・差し・追込）とペースを予想し、有利・不利をつけます</li>
+        <li><b>調教</b>：A〜Dの評価（netkeibaの調教評価。選び直せます）</li>
         <li><b>騎手</b>：今年の勝率（リーディング上位100人。ほかは平均として計算）</li>
         <li><b>斤量・馬体重</b>：斤量の差と、9kg以上の増減</li>
         <li><b>パドック</b>：自分でつけた評価</li>
@@ -126,7 +127,7 @@
       <p class="hint" id="copyMsg" role="status"></p>
       <label class="field-label">ボタンでコピーできないときは、この枠を長押し →「すべてを選択」→「コピー」
         <textarea id="workerCode" rows="5" readonly spellcheck="false" placeholder="読み込み中…"></textarea></label>
-      <p class="hint">読むのはJRA公式サイトの出馬表と騎手成績だけで、ボタンを押したときに限ります。自分で見るためだけに使ってください。一覧に出るのは今週の開催だけです。</p>
+      <p class="hint">読むのはJRA公式サイトの出馬表と騎手成績、netkeibaの調教評価だけで、ボタンを押したときに限ります。自分で見るためだけに使い、サーバーのアドレスは人に教えないでください。一覧に出るのは今週の開催だけです。</p>
       <label class="field-label">サーバーのアドレス<input id="serverUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://keiba.〇〇.workers.dev"></label>
       <button id="btnServer" class="primary gap" type="button">保存してテスト</button>
       <p class="hint" id="serverMsg" role="status"></p>

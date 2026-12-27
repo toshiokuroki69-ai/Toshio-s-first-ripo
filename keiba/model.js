@@ -3,8 +3,8 @@
 (function (root) {
   "use strict";
 
-  const WEIGHTS = { ability: 1.5, fit: 0.9, going: 0.9, training: 0.35, jockey: 0.4, burden: 0.06, body: 0.25, paddock: 0.45 };
-  const LABELS = { ability: "近走", fit: "コース適性", going: "馬場適性", training: "調教", jockey: "騎手", burden: "斤量", body: "馬体重", paddock: "パドック" };
+  const WEIGHTS = { ability: 1.5, fit: 0.9, going: 0.9, training: 0.35, jockey: 0.4, burden: 0.06, body: 0.25, paddock: 0.45, pace: 0.5 };
+  const LABELS = { ability: "近走", fit: "コース適性", going: "馬場適性", training: "調教", jockey: "騎手", burden: "斤量", body: "馬体重", paddock: "パドック", pace: "展開" };
   const GOINGS = ["良", "稍重", "重", "不良"];
   const JOCKEY_AVG = 7;          // average win rate, %
   const TAN_RETURN = 0.8;        // 単勝 pays back 80% of the pool
@@ -29,12 +29,12 @@
   // "2/16芝1600良G3 5/18ダ1800重2勝" (newest first) → runs. Everything after the places is optional.
   function parsePast(text) {
     return half(text).split(/[\s,、　]+/).map(t => {
-      const m = t.match(/^(\d{1,2})\/(\d{1,2})(芝|ダ)?(\d{3,4})?(良|稍重|稍|重|不良|不)?(未勝|[123]勝|OP|G[123])?$/);
+      const m = t.match(/^(\d{1,2})\/(\d{1,2})(芝|ダ)?(\d{3,4})?(良|稍重|稍|重|不良|不)?(未勝|[123]勝|OP|G[123])?(?:@(\d{1,2}))?$/);
       if (!m) return null;
       const pos = +m[1], n = +m[2];
       if (pos < 1 || n < 2 || pos > n) return null;
       const g = { "稍": "稍重", "不": "不良" }[m[5]] || m[5] || null;
-      return { pos, n, surface: m[3] || null, dist: m[4] ? +m[4] : null, going: g, cls: m[6] || null, perf: 1 - 2 * (pos - 1) / (n - 1) + (CLASS[m[6]] ?? 0) };
+      return { pos, n, surface: m[3] || null, dist: m[4] ? +m[4] : null, going: g, cls: m[6] || null, corner: m[7] && +m[7] <= n ? +m[7] : null, perf: 1 - 2 * (pos - 1) / (n - 1) + (CLASS[m[6]] ?? 0) };
     }).filter(Boolean).slice(0, 10);
   }
 
@@ -47,13 +47,30 @@
   // how much better a subset of runs is than all of them, shrunk when the subset is small
   const edge = (sub, all) => (sub.length ? (mean(sub.map(r => r.perf)) - mean(all.map(r => r.perf))) * sub.length / (sub.length + 3) : 0);
 
+  // 脚質 from the position at the first corner of past races: early = 1 always leads, 0 always last
+  function runningStyle(h) {
+    const runs = parsePast(h.past).filter(r => r.corner);
+    if (!runs.length) return null;
+    const early = mean(runs.map(r => 1 - (r.corner - 1) / (r.n - 1))), led = runs.filter(r => r.corner === 1).length / runs.length;
+    return { early, style: led >= 0.5 ? "逃げ" : early >= 0.72 ? "先行" : early >= 0.35 ? "差し" : "追込" };
+  }
+  // Expected pace from how many horses want the lead. `front` is how much being near the lead helps (minus: hurts).
+  function paceOf(styles) {
+    const known = styles.filter(Boolean);
+    if (known.length < 3 || known.length < styles.length / 2) return null;
+    const lead = known.filter(s => s.style === "逃げ").length, share = known.filter(s => s.early >= 0.72).length / known.length;
+    if (lead >= 3 || share >= 0.45) return { label: "ハイペース", front: -0.5, note: "前に行きたい馬が多く、差し・追込が有利になりやすい", lead };
+    if (lead <= 1 && share <= 0.25) return { label: "スローペース", front: 1, note: "前に行く馬が少なく、逃げ・先行が有利になりやすい", lead };
+    return { label: "平均ペース", front: 0.35, note: "極端な有利・不利は出にくい", lead };
+  }
+
   const TRAINING = { A: 1, B: 0.4, C: -0.3, D: -1 };
   function paddockScore(p) {
     const v = PADDOCK.map(([k]) => p?.[k] || 0);
     return v.some(x => x) ? v.reduce((a, b) => a + b, 0) / PADDOCK.length : 0;
   }
 
-  function rawFeatures(h, race) {
+  function rawFeatures(h, race, style, pace) {
     const runs = parsePast(h.past), wet = race.going && race.going !== "良";
     const dist = num(race.dist), hwd = num(h.hwd), jwin = num(h.jwin);
     return {
@@ -65,6 +82,7 @@
       burden: num(h.kin) == null ? null : -num(h.kin),
       body: hwd == null ? 0 : -clamp((Math.abs(hwd) - 8) / 10, 0, 1.5),
       paddock: paddockScore(h.paddock),
+      pace: pace && style ? style.early * pace.front : null,
     };
   }
 
@@ -86,7 +104,8 @@
   function predict(race, user = {}) {
     const H = race.horses.filter(h => !h.out && (h.name || h.past || num(h.odds)));
     if (H.length < 3) return null;
-    const raw = H.map(h => rawFeatures(h, race));
+    const styles = H.map(runningStyle), pace = paceOf(styles);
+    const raw = H.map((h, i) => rawFeatures(h, race, styles[i], pace));
     const parts = H.map(() => ({}));
     for (const k of Object.keys(WEIGHTS)) {
       const known = raw.map(r => r[k]).filter(v => v != null), m = mean(known);
@@ -114,7 +133,7 @@
     const rows = H.map((h, i) => {
       const odds = num(h.odds);
       const chance = odds > 0 ? Math.pow(TAN_RETURN / odds, 1 - MIX) * Math.pow(win[i], MIX) : null;
-      return { no: h.no, name: h.name, horse: h, win: win[i], place: place[i], parts: parts[i], odds, ev: chance == null ? null : chance * odds };
+      return { no: h.no, name: h.name, horse: h, style: styles[i]?.style || "", win: win[i], place: place[i], parts: parts[i], odds, ev: chance == null ? null : chance * odds };
     }).sort((x, y) => y.win - x.win);
     rows.forEach((r, i) => { r.mark = ["◎", "○", "▲", "△", "△"][i] || ""; });
 
@@ -123,7 +142,7 @@
       "調教": H.filter(h => TRAINING[h.training] != null).length, "馬体重": H.filter(h => num(h.hwd) != null).length,
       "パドック": H.filter(h => PADDOCK.some(([k]) => h.paddock?.[k])).length,
     };
-    return { rows, bets, paid, n: H.length, filled };
+    return { rows, bets, paid, pace, n: H.length, filled };
   }
 
   // Going guessed from hourly rain (mm). hours: hours before the race, old rain counts less as the track dries.
