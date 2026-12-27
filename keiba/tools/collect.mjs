@@ -39,7 +39,7 @@ for (const meeting of meetings) {
     if (!results[key] || day.races.some(x => x.id === key)) continue;
     try {
       if (!rates) {
-        const first = await page("accessK.html", "pt01kld00999999993101/48"); // counts races up to the day before
+        const first = await page("accessK.html", "pt01kld00999999993101/48"); // JRA updates this on race day, so in the evening it already holds that day: a slight hindsight (about 0.2 points)
         rates = parseRates(first);
         for (const c of uniq(first, /pt01kld009999999931(0[2-5])\/[0-9A-F]{2}/g)) Object.assign(rates, parseRates(await page("accessK.html", c)));
       }
