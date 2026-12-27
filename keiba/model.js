@@ -1,10 +1,12 @@
 // パドックナビ — prediction model, shared by the app (browser) and the tests (Node).
-// The weights below are hand-set starting values. They have NOT been fitted on past races.
+// The weights below are hand-set starting values. tools/tune.mjs refits them on past races and writes
+// data/settings.json, which overrides them once a refit has proved better on races it had not seen.
 (function (root) {
   "use strict";
 
   const WEIGHTS = { ability: 1.5, fit: 0.9, going: 0.9, training: 0.35, jockey: 0.4, burden: 0.06, body: 0.25, paddock: 0.45, pace: 0.5 };
   const LABELS = { ability: "近走", fit: "コース適性", going: "馬場適性", training: "調教", jockey: "騎手", burden: "斤量", body: "馬体重", paddock: "パドック", pace: "展開" };
+  const SECOND = 0.81, THIRD = 0.65; // see finishing()
   const GOINGS = ["良", "稍重", "重", "不良"];
   const JOCKEY_AVG = 7;          // average win rate, %
   const TAN_RETURN = 0.8;        // 単勝 pays back 80% of the pool
@@ -89,7 +91,7 @@
   // Win probabilities → probabilities of the first three. The exponents flatten 2nd and 3rd place, because
   // using the win probabilities unchanged overstates how often favourites fill the lower places.
   function finishing(win) {
-    const n = win.length, a = win.map(p => Math.pow(p, 0.81)), b = win.map(p => Math.pow(p, 0.65));
+    const n = win.length, a = win.map(p => Math.pow(p, SECOND)), b = win.map(p => Math.pow(p, THIRD));
     const A = a.reduce((s, x) => s + x, 0), B = b.reduce((s, x) => s + x, 0);
     const tri = [];
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -101,15 +103,17 @@
   }
 
   // user: multipliers for the parts the user can emphasise, 1 = standard
-  function predict(race, user = {}) {
+  // Weights: from data/settings.json when there are any
+  function predict(race, user = {}, fitted = {}) {
+    const W = { ...WEIGHTS, ...fitted };
     const H = race.horses.filter(h => !h.out && (h.name || h.past || num(h.odds)));
     if (H.length < 3) return null;
     const styles = H.map(runningStyle), pace = paceOf(styles);
     const raw = H.map((h, i) => rawFeatures(h, race, styles[i], pace));
     const parts = H.map(() => ({}));
-    for (const k of Object.keys(WEIGHTS)) {
+    for (const k of Object.keys(W)) {
       const known = raw.map(r => r[k]).filter(v => v != null), m = mean(known);
-      raw.forEach((r, i) => { parts[i][k] = r[k] == null ? 0 : (r[k] - m) * WEIGHTS[k] * (user[k] ?? 1); });
+      raw.forEach((r, i) => { parts[i][k] = r[k] == null ? 0 : (r[k] - m) * W[k] * (user[k] ?? 1); });
     }
     const score = parts.map(p => Object.values(p).reduce((s, v) => s + v, 0));
     const e = score.map(Math.exp), S = e.reduce((s, v) => s + v, 0), win = e.map(v => v / S);
@@ -133,7 +137,7 @@
     const rows = H.map((h, i) => {
       const odds = num(h.odds);
       const chance = odds > 0 ? Math.pow(TAN_RETURN / odds, 1 - MIX) * Math.pow(win[i], MIX) : null;
-      return { no: h.no, name: h.name, horse: h, style: styles[i]?.style || "", win: win[i], place: place[i], parts: parts[i], odds, ev: chance == null ? null : chance * odds };
+      return { no: h.no, name: h.name, horse: h, raw: raw[i], style: styles[i]?.style || "", win: win[i], place: place[i], parts: parts[i], odds, ev: chance == null ? null : chance * odds };
     }).sort((x, y) => y.win - x.win);
     rows.forEach((r, i) => { r.mark = ["◎", "○", "▲", "△", "△"][i] || ""; });
 
@@ -192,7 +196,7 @@
     return no <= firstTriple * 2 ? Math.ceil(no / 2) : firstTriple + Math.ceil((no - firstTriple * 2) / 3);
   }
 
-  const api = { WEIGHTS, LABELS, GOINGS, VENUES, PADDOCK, num, parsePast, predict, estimateGoing, readWeather, youtubeId, parseTable, gate };
+  const api = { WEIGHTS, SECOND, THIRD, LABELS, GOINGS, VENUES, PADDOCK, num, parsePast, predict, estimateGoing, readWeather, youtubeId, parseTable, gate };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KeibaModel = api;
 })(typeof window !== "undefined" ? window : globalThis);

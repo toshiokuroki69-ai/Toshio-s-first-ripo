@@ -1,0 +1,51 @@
+name: 競馬 成績集計
+
+on:
+  schedule:
+    # After racing on Sat, Sun and holiday Mondays, then again the next morning in case GitHub skipped or
+    # delayed a run. Races already collected are not read again.
+    - cron: "43 10 * * 6,0,1"    # JST 19:43 Sat, Sun, Mon
+    - cron: "17 21 * * 6,0,1"    # JST 06:17 Sun, Mon, Tue
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keiba-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch || github.ref_name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - run: node keiba/tools/test-report.mjs
+
+      - name: Collect and score
+        run: node keiba/tools/collect.mjs --wait 2
+
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          if [ -d keiba/data ]; then git add keiba/data; fi
+          if git diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git commit -m "Update keiba report"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 10
+          done
+          exit 1
