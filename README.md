@@ -100,9 +100,10 @@ node kyotei/tools/backtest.js bt-other.json --app-json kyotei/data/backtest.json
 - パドックは JRA公式チャンネルのライブ中継を表示し、歩様・気配・馬体・発汗を自分で評価します。映像の自動判定はしていません
 - 出走馬・騎手の勝率・馬体重・単勝・近4走・発表された馬場は、自分用の Cloudflare Worker（`keiba/worker/keiba-worker.js`、設定方法はアプリの「使い方」タブ）を通してJRA公式サイトからボタンで取り込めます。貼り付けと手入力もできます
 - 調教の評価（A〜D）は、同じ Worker が netkeiba の調教ページから1レース1ページだけ読みます（私的利用の範囲。手で選び直せます）
-- 計算の重み（`keiba/model.js` の `WEIGHTS`）は仮の値で、過去のレースでは検証していません
-- 競馬データの再配布を避けるため、出走馬などのデータはこの公開リポジトリに保存しません
-- テスト：`node keiba/tools/test.js`
+- 開催日の夜（予備で翌朝も）に GitHub Actions（`.github/workflows/keiba-report.yml`）がJRA全レースを予想し、実際の払戻で的中率と回収率を出します（アプリの「履歴」タブ、`keiba/data/report.json`）。調教とパドックの評価は入りません
+- 計算の重みは最初は仮の値（`keiba/model.js` の `WEIGHTS`）です。300レースたまったら、以後100レースごとに `keiba/tools/lib.mjs` の `tune` が計算し直し、計算に使っていない新しい3割のレースではっきり良くなったときだけ `keiba/data/settings.json` に書いて切り替えます。元に戻すには、このファイルの `weights` を消します
+- 公開リポジトリなので、馬名・騎手名・近走・調教評価は保存しません。`keiba/data/results/` にあるのは、レース番号・コース・馬番ごとの計算値・単勝オッズ・着順・買い目の払戻だけです
+- テスト：`node keiba/tools/test.js`、`node keiba/tools/test-report.mjs`
 
 # せどりリサーチ（試作） — `sedori/`
 

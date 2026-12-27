@@ -18,7 +18,7 @@
 
   let race = load(K.race, null) || fresh();
   const pref = { bet: "umaren", points: 6, user: {}, ...load(K.pref, {}) };
-  let server = load(K.server, ""), weather = null, weatherNote = "", last = null, raceList = [];
+  let server = load(K.server, ""), weather = null, weatherNote = "", last = null, raceList = [], tuned = {}, report = null;
 
   const goingFrom = () => (race.goingSet ? (race.official ? "（JRA発表）" : "（選択）") : weather ? "（推定）" : "（仮）");
   const going = () => race.goingSet || weather?.est || "良";
@@ -47,7 +47,7 @@
         </div>
       </details>`).join("");
     // JRA's race id holds the numbers netkeiba uses: year, venue, meeting, day, race
-    const m = /^pw01dde01(\d{2})(\d{4})(\d{6})/.exec(race.id || "");
+    const m = /^pw01dde\d{2}(\d{2})(\d{4})(\d{6})/.exec(race.id || "");
     $("#oikiriLink").hidden = !m;
     if (m) $("#oikiriLink").href = `https://race.netkeiba.com/race/oikiri.html?race_id=${m[2]}${m[1]}${m[3]}`;
     $("#btnAdd").hidden = race.horses.length >= 18;
@@ -147,7 +147,7 @@
   }
   function renderResult() {
     renderWeather();
-    const r = M.predict({ ...race, going: going() }, pref.user);
+    const r = M.predict({ ...race, going: going() }, pref.user, tuned.weights);
     last = r;
     if (!r) { $("#result").innerHTML = '<div class="card"><p class="empty">「レース」タブで3頭以上の馬を入れると、予想が出ます。</p></div>'; return; }
     const missing = Object.entries(r.filled).filter(([, n]) => n < r.n).map(([k, n]) => `${k}${n}/${r.n}頭`);
@@ -159,7 +159,7 @@
       <div class="card"><h2>${esc(race.venue)}${race.raceNo}R　${esc(race.surface)}${esc(race.dist)}　馬場 ${going()}${goingFrom()}</h2>
         ${r.pace ? `<p style="margin:0 0 8px"><b>展開予想：${r.pace.label}</b><br><span class="hint">${r.pace.note}（逃げ候補${r.pace.lead}頭）</span></p>` : '<p class="hint">展開は、過去走の通過順位がないため出せません。取り込んでも出ないときは、サーバーのプログラムが古いので「使い方」タブから貼り直してください。</p>'}
         <table class="picks rank"><thead><tr><th>馬</th><th>勝率</th><th>${r.paid}着内</th><th>単勝</th><th>期待値</th></tr></thead><tbody>${rows}</tbody></table>
-        <p class="hint">重みは仮の値で、過去のレースでは未検証です。人気のない馬ほど期待値が高めに出るので、1を超えていても買いの目安にはしないでください。</p>
+        <p class="hint">${tuned.weights ? `重みは過去${tuned.races}レースで調整したものです（調教とパドックは仮の値）。` : "重みは仮の値で、過去のレースでは調整していません。"}人気のない馬ほど期待値が高めに出るので、1を超えていても買いの目安にはしないでください。</p>
         ${missing.length ? `<p class="hint">未入力があります（平均として計算）：${missing.join("、")}</p>` : ""}</div>
       <div class="card"><h2>買い目</h2>
         <div class="points">${chips(Object.entries(BETS), pref.bet, "bet")}</div>
@@ -179,12 +179,35 @@
     const won = { umaren: [s(res.slice(0, 2))], sanpuku: [s(res)], santan: [res.join("-")], wide: [s([res[0], res[1]]), s([res[0], res[2]]), s([res[1], res[2]])] }[h.bet];
     return h.buys.some(b => won.includes(b));
   };
+  // the app's own record over every JRA race, made by tools/collect.mjs on GitHub Actions
+  async function loadReport() {
+    const get = f => fetch(`data/${f}.json`, { cache: "no-cache" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const [s, r] = await Promise.all([get("settings"), get("report")]);
+    tuned = s || {}; report = r;
+    renderResult(); renderReport();
+  }
+  const NAMES = { tan: "単勝 ◎", fuku: "複勝 ◎", umaren: "馬連 6点", wide: "ワイド 6点", sanpuku: "三連複 6点", santan: "三連単 6点", fav: "（参考）1番人気の単勝" };
+  let span = 0;
+  function renderReport() {
+    if (!report) { $("#report").innerHTML = '<div class="card"><h2>アプリの成績</h2><p class="hint">開催日の夜に、全レースの的中率と回収率を自動で計算してここに出します。</p></div>'; return; }
+    const all = [report.total, ...report.weeks, ...report.months], g = all[span] || all[0];
+    const rows = Object.entries(NAMES).map(([k, l]) => { const b = g.bets[k]; return `<tr><td>${l}</td><td>${pct(b.hit / b.races)}</td><td>${pct(b.ret / b.stake)}</td></tr>`; }).join("");
+    const next = tuned.nextCheck ? Math.max(0, tuned.nextCheck - report.total.races) : 0;
+    $("#report").innerHTML = `<div class="card"><h2>アプリの成績（JRA全レース）</h2>
+      <select id="selSpan" aria-label="期間">${all.map((x, i) => `<option value="${i}"${x === g ? " selected" : ""}>${esc(x.label)}（${x.races}レース）</option>`).join("")}</select>
+      <table class="band" style="margin-top:8px"><thead><tr><th>買い方</th><th>的中率</th><th>回収率</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="hint">すべてのレースを同じ買い方で買った場合の、実際の払戻での計算です。調教とパドックの評価は入っていません。${g.races < 300 ? "レースが少ないうちは、回収率は偶然で大きく動きます。" : ""}</p>
+      <h3>精度の見直し</h3><p class="hint">${esc(tuned.note || "")}${next ? ` 次の見直しまで、あと${next}レース。` : ""}</p>
+      <p class="hint">更新 ${esc(report.updated)}</p></div>`;
+  }
+
   function renderHistory() {
+    renderReport();
     const hist = load(K.hist, []), done = hist.filter(h => h.result);
     const tan = done.filter(h => h.top === h.result[0]), fuku = done.filter(h => h.result.slice(0, h.paid).includes(h.top)), hit = done.filter(h => isHit(h, h.result));
     const priced = done.filter(h => h.topOdds), back = priced.reduce((s, h) => s + (h.top === h.result[0] ? h.topOdds : 0), 0);
     const stat = (l, a) => `<div class="stat"><div class="lab">${l}</div><div class="val">${done.length ? pct(a.length / done.length) : "—"}</div><div class="sub">${a.length} / ${done.length}レース</div></div>`;
-    $("#stats").innerHTML = `<div class="card"><h2>成績</h2><div class="summary">${stat("◎が1着", tan)}${stat("◎が複勝圏", fuku)}${stat("買い目が的中", hit)}
+    $("#stats").innerHTML = `<div class="card"><h2>自分が保存した予想の成績</h2><div class="summary">${stat("◎が1着", tan)}${stat("◎が複勝圏", fuku)}${stat("買い目が的中", hit)}
       <div class="stat"><div class="lab">◎の単勝 回収率</div><div class="val">${priced.length ? pct(back / priced.length) : "—"}</div><div class="sub">保存時のオッズで計算</div></div></div></div>`;
     $("#historyList").innerHTML = hist.map(h => `<div class="card hist-item"><div class="hist-top"><strong>${esc(h.label)}</strong><span class="when">${esc(h.date)}</span></div>
       <div>◎${h.top} ${esc(h.topName)} ${h.result ? (isHit(h, h.result) ? '<span class="hit">的中</span>' : '<span class="miss">不的中</span>') : ""}</div>
@@ -236,7 +259,8 @@
 
   document.addEventListener("change", e => {
     const t = e.target;
-    if (t.id === "date" && t.value) { race.date = t.value; otherRace(); loadList(); }
+    if (t.id === "selSpan") { span = +t.value; renderReport(); }
+    else if (t.id === "date" && t.value) { race.date = t.value; otherRace(); loadList(); }
     else if (t.id === "selVenue") { race.venue = t.value; otherRace(); loadWeather(); }
     else if (t.id === "selRace") { race.raceNo = +t.value; race.post = raceList.find(r => r.venue === race.venue && r.no === race.raceNo)?.post || ""; otherRace(); loadWeather(); }
     else if (t.dataset.r) { race[t.dataset.r] = t.value; if (t.dataset.r === "goingSet") race.official = false; changed(); if (t.dataset.r === "post" || t.dataset.r === "surface") loadWeather(); }
@@ -311,6 +335,6 @@
   });
 
   $("#serverUrl").value = server;
-  renderRace(); renderPaddock(); renderSliders(); renderResult(); loadList();
+  renderRace(); renderPaddock(); renderSliders(); renderResult(); loadList(); loadReport();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

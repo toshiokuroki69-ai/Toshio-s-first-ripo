@@ -88,7 +88,7 @@
     </div>
   </section>
 
-  <section id="tab-history" class="pane"><div id="stats"></div><div id="historyList"></div></section>
+  <section id="tab-history" class="pane"><div id="report"></div><div id="stats"></div><div id="historyList"></div></section>
 
   <section id="tab-help" class="pane">
     <div class="card prose">
@@ -110,7 +110,10 @@
         <li><b>斤量・馬体重</b>：斤量の差と、9kg以上の増減</li>
         <li><b>パドック</b>：自分でつけた評価</li>
       </ul>
-      <p><b>計算の重みは仮の値で、過去のレースではまだ検証していません。</b>どれくらい当たるかは未確認です。履歴で確かめながら使ってください。</p>
+      <p>それぞれをどれだけ効かせるか（重み）は、最初は仮の値です。</p>
+      <h2>成績と精度の見直し</h2>
+      <p>開催日の夜に、JRAの全レースを予想して実際の結果と払戻で採点し、「履歴」タブに出します。300レースたまったら、そのあとは100レースごとに重みを計算し直します。計算に使っていないレースで試して、<b>はっきり良くなったときだけ</b>新しい重みに切り替えます。</p>
+      <p class="hint">馬券は約20〜27.5%引かれて払い戻されるので、見直しても回収率が100%を超えるとは限りません。</p>
       <h2>天気と馬場</h2>
       <p>天気は <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> から自動で入ります。馬場は、取り込んだときにJRAの発表があればそれを使い、なければ過去3日の雨量から推定します。</p>
       <h2>パドックについて</h2>
