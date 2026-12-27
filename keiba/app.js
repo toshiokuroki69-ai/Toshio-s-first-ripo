@@ -196,7 +196,7 @@
     $("#report").innerHTML = `<div class="card"><h2>アプリの成績（JRA全レース）</h2>
       <select id="selSpan" aria-label="期間">${all.map((x, i) => `<option value="${i}"${x === g ? " selected" : ""}>${esc(x.label)}（${x.races}レース）</option>`).join("")}</select>
       <table class="band" style="margin-top:8px"><thead><tr><th>買い方</th><th>的中率</th><th>回収率</th></tr></thead><tbody>${rows}</tbody></table>
-      <p class="hint">すべてのレースを同じ買い方で買った場合の、実際の払戻での計算です。調教とパドックの評価は入っていません。${g.races < 300 ? "レースが少ないうちは、回収率は偶然で大きく動きます。" : ""}</p>
+      <p class="hint">すべてのレースを同じ買い方で買った場合の、実際の払戻での計算です。調教とパドックの評価は入っていません。騎手の勝率には当日の結果がわずかに含まれます。${g.races < 300 ? "レースが少ないうちは、回収率は偶然で大きく動きます。" : ""}</p>
       <h3>精度の見直し</h3><p class="hint">${esc(tuned.note || "")}${next ? ` 次の見直しまで、あと${next}レース。` : ""}</p>
       <p class="hint">更新 ${esc(report.updated)}</p></div>`;
   }
