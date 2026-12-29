@@ -196,7 +196,7 @@
     return no <= firstTriple * 2 ? Math.ceil(no / 2) : firstTriple + Math.ceil((no - firstTriple * 2) / 3);
   }
 
-  const api = { WEIGHTS, SECOND, THIRD, LABELS, GOINGS, VENUES, PADDOCK, num, parsePast, predict, estimateGoing, readWeather, youtubeId, parseTable, gate };
+  const api = { rawFeatures, runningStyle, paceOf, WEIGHTS, SECOND, THIRD, LABELS, GOINGS, VENUES, PADDOCK, num, parsePast, predict, estimateGoing, readWeather, youtubeId, parseTable, gate };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KeibaModel = api;
 })(typeof window !== "undefined" ? window : globalThis);

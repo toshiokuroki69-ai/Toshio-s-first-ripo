@@ -1,7 +1,8 @@
 /* additions to ../kyotei/app.css */
 :root { --top: #1c4a33; --accent: #1b7a4b; --accent-soft: #e0f2e8; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --top: #12301f; --accent: #2f9e66; --accent-soft: #17382a; } }
-.tab { font-size: 14px; }
+.tab { font-size: 13px; white-space: nowrap; padding-left: 0; padding-right: 0; }
+.tabs { gap: 2px; }
 .tab.is-on { border-bottom-color: #9be3bb; }
 .gap { margin-top: 10px; }
 .wide { width: 100%; }

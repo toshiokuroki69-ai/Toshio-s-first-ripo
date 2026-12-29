@@ -20,6 +20,7 @@
     <button class="tab is-on" data-tab="race" role="tab">レース</button>
     <button class="tab" data-tab="paddock" role="tab">パドック</button>
     <button class="tab" data-tab="predict" role="tab">予想</button>
+    <button class="tab" data-tab="trend" role="tab">傾向</button>
     <button class="tab" data-tab="history" role="tab">履歴</button>
     <button class="tab" data-tab="help" role="tab">使い方</button>
   </nav>
@@ -86,6 +87,17 @@
       <h2>重視する度合い</h2>
       <div id="sliders"></div>
     </div>
+  </section>
+
+  <section id="tab-trend" class="pane">
+    <div class="card">
+      <h2>過去の傾向</h2>
+      <label class="field-label">重賞（過去10年）<select id="selNamed"></select></label>
+      <label class="field-label">競馬場とコース（過去3年）<select id="selCourse"></select></label>
+      <label class="field-label">クラス（過去3年）<select id="selClass"></select></label>
+      <p class="hint">「レース」タブで選んだレースに合わせて、自動で選ばれます。</p>
+    </div>
+    <div id="trend"></div>
   </section>
 
   <section id="tab-history" class="pane"><div id="report"></div><div id="stats"></div><div id="historyList"></div></section>
