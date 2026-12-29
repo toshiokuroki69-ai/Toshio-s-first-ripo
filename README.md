@@ -93,7 +93,7 @@ node kyotei/tools/backtest.js bt-other.json --app-json kyotei/data/backtest.json
 
 # パドックナビ（競馬予想） — `keiba/`
 
-近走・コース適性・馬場・調教・騎手・馬体重と、YouTubeで見たパドックの評価から、JRAのレースの勝率・印・買い目を出すアプリです。
+人気（オッズ）・近走・コース適性・馬場・調教・騎手・馬体重と、YouTubeで見たパドックの評価から、JRAのレースの勝率・印・買い目を出すアプリです。
 
 - 過去走の最初のコーナーの順位から脚質とペース（展開）を予想します
 - 天気は Open-Meteo から自動で入り、過去3日の雨量から馬場状態を推定します（発表された馬場状態を選ぶとそちらを使います）
@@ -101,9 +101,11 @@ node kyotei/tools/backtest.js bt-other.json --app-json kyotei/data/backtest.json
 - 出走馬・騎手の勝率・馬体重・単勝・近4走・発表された馬場は、自分用の Cloudflare Worker（`keiba/worker/keiba-worker.js`、設定方法はアプリの「使い方」タブ）を通してJRA公式サイトからボタンで取り込めます。貼り付けと手入力もできます
 - 調教の評価（A〜D）は、同じ Worker が netkeiba の調教ページから1レース1ページだけ読みます（私的利用の範囲。手で選び直せます）
 - 開催日の夜（予備で翌朝も）に GitHub Actions（`.github/workflows/keiba-report.yml`）がJRA全レースを予想し、実際の払戻で的中率と回収率を出します（アプリの「履歴」タブ、`keiba/data/report.json`）。調教とパドックの評価は入りません
-- 計算の重みは最初は仮の値（`keiba/model.js` の `WEIGHTS`）です。300レースたまったら、以後100レースごとに `keiba/tools/lib.mjs` の `tune` が計算し直し、計算に使っていない新しい3割のレースではっきり良くなったときだけ `keiba/data/settings.json` に書いて切り替えます。元に戻すには、このファイルの `weights` を消します
+- 「傾向」タブに、重賞の過去10年と、コース別・クラス別の約3年分の集計（`keiba/data/trends.json`）を出します。開催日の夜に自動で足されます
+- 計算の重み（`keiba/data/settings.json`）は、JRAの過去の結果から `keiba/tools/build_history.mjs` で作りました。調整に使っていない1,937レースで本命の単勝は的中35.1%・回収率82%で、1番人気（35.3%・82%）とほぼ同じです。元のページは保存していません
+- 新しい結果が300レースたまったら、以後100レースごとに `keiba/tools/lib.mjs` の `tune` が計算し直し、計算に使っていない新しい3割のレースではっきり良くなったときだけ切り替えます
 - 公開リポジトリなので、馬名・騎手名・近走・調教評価は保存しません。`keiba/data/results/` にあるのは、レース番号・コース・馬番ごとの計算値・単勝オッズ・着順・買い目の払戻だけです
-- テスト：`node keiba/tools/test.js`、`node keiba/tools/test-report.mjs`
+- テスト：`node keiba/tools/test.js`、`node keiba/tools/test-report.mjs`、`node keiba/tools/test-history.mjs`
 
 # せどりリサーチ（試作） — `sedori/`
 

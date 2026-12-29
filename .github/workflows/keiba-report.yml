@@ -29,6 +29,7 @@ jobs:
           node-version: "22"
 
       - run: node keiba/tools/test-report.mjs
+      - run: node keiba/tools/test-history.mjs
 
       - name: Collect and score
         run: node keiba/tools/collect.mjs --wait 2

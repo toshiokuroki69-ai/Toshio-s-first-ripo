@@ -14,9 +14,10 @@ export function parseResults(html) {
     const title = b.match(/<span class="race_name">([\s\S]*?)<\/h2>/)?.[1] || "", grade = "ⅠⅡⅢ".indexOf(text(title.match(/alt="([^"]*)"/)?.[1]).match(/[ⅠⅡⅢ]/)?.[0] ?? "x") + 1;
     const cls = pick(b, /<div class="cell class">([\s\S]*?)<\/div>/), jump = /障/.test(cls + pick(b, /<div class="cell category">([\s\S]*?)<\/div>/) + course);
     const res = parseResult(b);
+    // retired riders have no link, so their name stands in for the id
     const horses = b.split(/<td class="place">/).slice(1).map(r => {
       const g = re => r.match(re)?.[1], sexAge = pick(r, /<td class="age">([\s\S]*?)<\/td>/), pos = parseInt(r, 10);
-      return { no: +g(/<td class="num">\s*(\d+)/), gate: +g(/枠(\d)/), hid: g(/pw01dud\d{2}(\d+)\//), jid: g(/pw04kmk(\d+)/), sex: sexAge[0], age: +sexAge.replace(/\D/g, ""),
+      return { no: +g(/<td class="num">\s*(\d+)/), gate: +g(/枠(\d)/), hid: g(/pw01dud\d{2}(\d+)\//), jid: g(/pw04kmk(\d+)/) || pick(r, /<td class="jockey">([\s\S]*?)<\/td>/).replace(/[▲△☆◇★]/g, ""), sex: sexAge[0], age: +sexAge.replace(/\D/g, ""),
         kin: parseFloat(pick(r, /<td class="weight">([\s\S]*?)<\/td>/)), hwd: g(/<td class="h_weight">\d*<span>\(([+-]?\d+)\)/), pop: +g(/<td class="pop">\s*(\d+)/) || null,
         corner: +g(/<div class="corner_list">[\s\S]*?<li[^>]*>\s*(\d+)/) || null, pos: pos > 0 ? pos : 0 };
     }).filter(h => h.no && h.pop); // no popularity: scratched
