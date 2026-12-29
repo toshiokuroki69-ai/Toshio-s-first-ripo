@@ -53,4 +53,13 @@ assert.strictEqual(gates(8), "12345678"); assert.strictEqual(gates(10), "1234567
 assert.strictEqual(gates(17), "11223344556677888"); assert.strictEqual(gates(18), "112233445566777888");
 const w = M.readWeather({ hourly: { time: ["2026-12-27T14:00", "2026-12-27T15:00"], weather_code: [61, 61], temperature_2m: [5, 6], wind_speed_10m: [1, 2], precipitation: [2, 1] } }, "2026-12-27", "15:40");
 assert.deepStrictEqual([w.sky, w.temp, w.rain[0].hours], ["雨", 6, 1]);
+// odds
+const hist = { popWin: Array.from({ length: 18 }, (_, i) => 0.4 / (i + 1)), clsAdj: { "未勝芝": [0.5, 0, 0, 0, 0] } }, set = { history: hist, weights: { market: 1, cls: 1 }, noOdds: { market: 0, cls: 0 } };
+const run = (race, s = set) => M.predict(race, {}, s), odds = mk(6, n => ({ odds: n * 2 }));
+assert(run(odds).usedOdds && run(odds).rows[0].no === 1);
+assert.strictEqual(run({ ...odds, horses: odds.horses.map(h => (h.no === 6 ? { ...h, odds: "" } : h)) }).usedOdds, false, "a missing price turns popularity off");
+near(run(mk(6)).rows[0].win, 1 / 6, "no odds: equal horses stay equal");
+assert(run({ ...odds, cls: "未勝" }).rows[0].win > run({ ...odds, cls: "1勝" }).rows[0].win);
+for (const [t, c] of [["有馬記念 3歳以上オープン", "G1"], ["2歳未勝利", "未勝"], ["メイクデビュー中山 2歳新馬", "未勝"], ["2026ファイナルS 3歳以上3勝クラス", "3勝"], ["葉牡丹賞 2歳1勝クラス", "1勝"], ["何か 3歳オープン", "OP"], [undefined, ""]])
+  assert.strictEqual(M.classOf(t, { "有馬記念": [[2026, "G1"]] }), c);
 console.log("ok");

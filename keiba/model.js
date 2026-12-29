@@ -1,11 +1,11 @@
 // パドックナビ — prediction model, shared by the app (browser) and the tests (Node).
-// The weights below are hand-set starting values. tools/tune.mjs refits them on past races and writes
-// data/settings.json, which overrides them once a refit has proved better on races it had not seen.
+// The weights below are hand-set fallbacks. The app uses data/settings.json, fitted on past races by
+// tools/build_history.mjs and rechecked by tools/lib.mjs, which holds two sets: with and without the odds.
 (function (root) {
   "use strict";
 
-  const WEIGHTS = { ability: 1.5, fit: 0.9, going: 0.9, training: 0.35, jockey: 0.4, burden: 0.06, body: 0.25, paddock: 0.45, pace: 0.5 };
-  const LABELS = { ability: "近走", fit: "コース適性", going: "馬場適性", training: "調教", jockey: "騎手", burden: "斤量", body: "馬体重", paddock: "パドック", pace: "展開" };
+  const WEIGHTS = { ability: 1.5, fit: 0.9, going: 0.9, training: 0.35, jockey: 0.4, burden: 0.06, body: 0.25, paddock: 0.45, pace: 0.5, market: 0, cls: 0 };
+  const LABELS = { ability: "近走", fit: "コース適性", going: "馬場適性", training: "調教", jockey: "騎手", burden: "斤量", body: "馬体重", paddock: "パドック", pace: "展開", market: "人気", cls: "クラスの傾向" };
   const SECOND = 0.81, THIRD = 0.65; // see finishing()
   const GOINGS = ["良", "稍重", "重", "不良"];
   const JOCKEY_AVG = 7;          // average win rate, %
@@ -66,6 +66,26 @@
     return { label: "平均ペース", front: 0.35, note: "極端な有利・不利は出にくい", lead };
   }
 
+  // The class of a race from its name in JRA's lists. Graded races are known by name from the trend data.
+  function classOf(title, graded = {}) {
+    const name = (title || "").split(" ")[0];
+    if (graded[name]) return graded[name][0][1];
+    const m = /([123])勝クラス/.exec(title || "");
+    return /新馬|未勝利/.test(title || "") ? "未勝" : m ? m[1] + "勝" : /オープン/.test(title || "") ? "OP" : "";
+  }
+  const popBand = p => (p === 1 ? 0 : p <= 3 ? 1 : p <= 5 ? 2 : p <= 9 ? 3 : 4);
+  // Popularity (from the odds) → its usual chance of winning, and how that differs in this class of race.
+  // history: { popWin: [chance by popularity], clsAdj: { "未勝芝": [five bands] } }. Needs every horse's odds.
+  function marketFeatures(H, race, history) {
+    const odds = H.map(h => num(h.odds));
+    if (!history?.popWin || odds.some(o => !(o > 0))) return null;
+    const adj = history.clsAdj?.[(race.cls || "") + race.surface];
+    return odds.map(o => {
+      const pop = 1 + odds.filter(x => x < o).length;
+      return { market: Math.log(history.popWin[Math.min(pop, 18) - 1]), cls: adj ? adj[popBand(pop)] : 0 };
+    });
+  }
+
   const TRAINING = { A: 1, B: 0.4, C: -0.3, D: -1 };
   function paddockScore(p) {
     const v = PADDOCK.map(([k]) => p?.[k] || 0);
@@ -103,13 +123,14 @@
   }
 
   // user: multipliers for the parts the user can emphasise, 1 = standard
-  // Weights: from data/settings.json when there are any
-  function predict(race, user = {}, fitted = {}) {
-    const W = { ...WEIGHTS, ...fitted };
+  // settings: data/settings.json (weights: with odds, noOdds: without)
+  function predict(race, user = {}, settings = {}) {
     const H = race.horses.filter(h => !h.out && (h.name || h.past || num(h.odds)));
     if (H.length < 3) return null;
     const styles = H.map(runningStyle), pace = paceOf(styles);
-    const raw = H.map((h, i) => rawFeatures(h, race, styles[i], pace));
+    const market = marketFeatures(H, race, settings.history);
+    const W = { ...WEIGHTS, ...(market ? settings.weights : settings.noOdds) };
+    const raw = H.map((h, i) => ({ ...rawFeatures(h, race, styles[i], pace), market: market ? market[i].market : null, cls: market ? market[i].cls : null }));
     const parts = H.map(() => ({}));
     for (const k of Object.keys(W)) {
       const known = raw.map(r => r[k]).filter(v => v != null), m = mean(known);
@@ -146,7 +167,7 @@
       "調教": H.filter(h => TRAINING[h.training] != null).length, "馬体重": H.filter(h => num(h.hwd) != null).length,
       "パドック": H.filter(h => PADDOCK.some(([k]) => h.paddock?.[k])).length,
     };
-    return { rows, bets, paid, pace, n: H.length, filled };
+    return { rows, bets, paid, pace, usedOdds: !!market, n: H.length, filled };
   }
 
   // Going guessed from hourly rain (mm). hours: hours before the race, old rain counts less as the track dries.
@@ -196,7 +217,7 @@
     return no <= firstTriple * 2 ? Math.ceil(no / 2) : firstTriple + Math.ceil((no - firstTriple * 2) / 3);
   }
 
-  const api = { WEIGHTS, SECOND, THIRD, LABELS, GOINGS, VENUES, PADDOCK, num, parsePast, predict, estimateGoing, readWeather, youtubeId, parseTable, gate };
+  const api = { classOf, popBand, rawFeatures, runningStyle, paceOf, WEIGHTS, SECOND, THIRD, LABELS, GOINGS, VENUES, PADDOCK, num, parsePast, predict, estimateGoing, readWeather, youtubeId, parseTable, gate };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KeibaModel = api;
 })(typeof window !== "undefined" ? window : globalThis);

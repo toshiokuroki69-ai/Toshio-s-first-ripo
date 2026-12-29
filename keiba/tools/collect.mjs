@@ -6,6 +6,8 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { parseList, parseRace, parseRates } from "../worker/keiba-worker.js";
+import { parseResults } from "./results.mjs";
+import { addRace } from "./trends.mjs";
 import { parseResult, scoreRace, makeReport, tune } from "./lib.mjs";
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), "../data"), DAYS = path.join(DATA, "results");
@@ -26,6 +28,7 @@ async function page(file, cname) {
 }
 
 fs.mkdirSync(DAYS, { recursive: true });
+const TRENDS = path.join(DATA, "trends.json"), trends = read(TRENDS, null);
 let settings = read(path.join(DATA, "settings.json"), {}), rates = null, added = 0, failed = 0;
 const top = await page("accessD.html", "pw01dli00/F3");
 const meetings = uniq(top, /pw01drl\d+\/[0-9A-F]{2}/g);
@@ -45,10 +48,17 @@ for (const meeting of meetings) {
       }
       const race = parseRace(await page("accessD.html", r.id));
       for (const h of race.horses) h.jwin = rates[h.jid] ?? "";
-      const s = scoreRace(race, parseResult(await page("accessS.html", results[key])), settings.weights);
+      const html = await page("accessS.html", results[key]), past = parseResults(html)[0];
+      race.cls = past?.cls;
+      const s = scoreRace(race, parseResult(html), settings);
       if (!s) { console.log("skipped", key); continue; }
       day.races.push({ id: key, surface: race.surface, dist: race.dist, version: settings.version || 0, ...s });
       added++;
+      if (trends && past && date > trends.built) {
+        for (const h of past.horses) h.past = race.horses.find(x => x.no === h.no)?.past || "";
+        addRace(trends, past, r.name.split(" ")[0]);
+        fs.writeFileSync(TRENDS, JSON.stringify(trends));
+      }
       fs.writeFileSync(file, `{"date":"${date}","races":[\n${day.races.map(x => JSON.stringify(x)).join(",\n")}\n]}\n`); // after each race, so a stopped run loses nothing
     } catch (e) { failed++; console.log("failed", key, e.message); }
   }
@@ -61,7 +71,7 @@ if (races.length !== (read(path.join(DATA, "report.json"), null)?.total.races ??
   settings = tune(races, settings);
   fs.writeFileSync(path.join(DATA, "settings.json"), JSON.stringify(settings, null, 1) + "\n");
   const now = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
-  fs.writeFileSync(path.join(DATA, "report.json"), JSON.stringify(makeReport(days, now)) + "\n");
+  fs.writeFileSync(path.join(DATA, "report.json"), JSON.stringify(makeReport(days, now, settings.version || 0)) + "\n");
   console.log(settings.note);
 }
 if (failed && !added) process.exit(1);

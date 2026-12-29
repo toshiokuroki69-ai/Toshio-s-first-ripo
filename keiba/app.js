@@ -11,14 +11,14 @@
   const K = { race: "keiba-race-v1", pref: "keiba-pref-v1", hist: "keiba-history-v1", server: "keiba-server-v1" };
   const CHANNEL = "UCj6AKkCWS6FJqf0o5wP45eQ"; // JRA公式チャンネル (@jraofficial)
   const BETS = { umaren: "馬連", wide: "ワイド", sanpuku: "三連複", santan: "三連単" };
-  const SLIDERS = { paddock: "パドック", training: "調教", jockey: "騎手", going: "馬場適性", pace: "展開" };
+  const SLIDERS = { market: "人気（オッズ）", paddock: "パドック", training: "調教", jockey: "騎手", going: "馬場適性", pace: "展開" };
   const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // Japan date
   const blank = no => ({ no, name: "", paddock: {} });
   const fresh = () => ({ date: today(), venue: "東京", raceNo: 11, surface: "芝", dist: "", post: "", goingSet: "", horses: Array.from({ length: 8 }, (_, i) => blank(i + 1)) });
 
   let race = load(K.race, null) || fresh();
   const pref = { bet: "umaren", points: 6, user: {}, ...load(K.pref, {}) };
-  let server = load(K.server, ""), weather = null, weatherNote = "", last = null, raceList = [], tuned = {}, report = null;
+  let server = load(K.server, ""), weather = null, weatherNote = "", last = null, raceList = [], tuned = {}, report = null, trends = null, picked = {};
 
   const goingFrom = () => (race.goingSet ? (race.official ? "（JRA発表）" : "（選択）") : weather ? "（推定）" : "（仮）");
   const going = () => race.goingSet || weather?.est || "良";
@@ -119,8 +119,9 @@
     try {
       const j = await call({ type: "race", id: r.id });
       if (r.venue !== race.venue || r.no !== race.raceNo) return;
+      picked = {};
       const same = race.id === r.id, old = race.horses;
-      race = { date: race.date, venue: r.venue, raceNo: r.no, id: r.id, goingSet: j.race.going || (same ? race.goingSet : ""), official: !!j.race.going,
+      race = { date: race.date, venue: r.venue, raceNo: r.no, id: r.id, title: r.name || "", goingSet: j.race.going || (same ? race.goingSet : ""), official: !!j.race.going,
         surface: j.race.surface, dist: j.race.dist, post: j.race.post || r.post,
         // reloading the same race keeps what the user rated
         horses: j.race.horses.map(h => { const o = same && old.find(x => x.no === h.no); return { ...h, paddock: o?.paddock || {}, training: o?.trainingSet || !h.training ? o?.training || "" : h.training, trainingSet: !!o?.trainingSet }; }) };
@@ -147,7 +148,7 @@
   }
   function renderResult() {
     renderWeather();
-    const r = M.predict({ ...race, going: going() }, pref.user, tuned.weights);
+    const r = M.predict({ ...race, going: going(), cls: M.classOf(race.title, trends?.races) }, pref.user, tuned);
     last = r;
     if (!r) { $("#result").innerHTML = '<div class="card"><p class="empty">「レース」タブで3頭以上の馬を入れると、予想が出ます。</p></div>'; return; }
     const missing = Object.entries(r.filled).filter(([, n]) => n < r.n).map(([k, n]) => `${k}${n}/${r.n}頭`);
@@ -159,7 +160,7 @@
       <div class="card"><h2>${esc(race.venue)}${race.raceNo}R　${esc(race.surface)}${esc(race.dist)}　馬場 ${going()}${goingFrom()}</h2>
         ${r.pace ? `<p style="margin:0 0 8px"><b>展開予想：${r.pace.label}</b><br><span class="hint">${r.pace.note}（逃げ候補${r.pace.lead}頭）</span></p>` : '<p class="hint">展開は、過去走の通過順位がないため出せません。取り込んでも出ないときは、サーバーのプログラムが古いので「使い方」タブから貼り直してください。</p>'}
         <table class="picks rank"><thead><tr><th>馬</th><th>勝率</th><th>${r.paid}着内</th><th>単勝</th><th>期待値</th></tr></thead><tbody>${rows}</tbody></table>
-        <p class="hint">${tuned.weights ? `重みは過去${tuned.races}レースで調整したものです（調教とパドックは仮の値）。` : "重みは仮の値で、過去のレースでは調整していません。"}人気のない馬ほど期待値が高めに出るので、1を超えていても買いの目安にはしないでください。</p>
+        <p class="hint">${r.usedOdds ? "人気（オッズ）を含めて計算しています。" : "<b>全馬のオッズがそろっていないため、人気を入れずに計算しています。当たりにくいので、オッズが出てから取り込み直してください。</b>"}過去の検証では、人気より高く評価した馬を買っても回収率は上がりませんでした。期待値が1を超えていても、買いの目安にはしないでください。</p>
         ${missing.length ? `<p class="hint">未入力があります（平均として計算）：${missing.join("、")}</p>` : ""}</div>
       <div class="card"><h2>買い目</h2>
         <div class="points">${chips(Object.entries(BETS), pref.bet, "bet")}</div>
@@ -179,18 +180,64 @@
     const won = { umaren: [s(res.slice(0, 2))], sanpuku: [s(res)], santan: [res.join("-")], wide: [s([res[0], res[1]]), s([res[0], res[2]]), s([res[1], res[2]])] }[h.bet];
     return h.buys.some(b => won.includes(b));
   };
+  // ---------------- trends (data/trends.json, made by tools/trends.mjs) ----------------
+  const POPS = [["1番人気", 0, 1], ["2番人気", 1, 2], ["3番人気", 2, 3], ["4〜5番人気", 3, 5], ["6〜9番人気", 5, 9], ["10番人気〜", 9, 18]];
+  const STYLES = ["逃げ", "先行", "差し", "追込"];
+  const CLASS_NAMES = { "未勝": "新馬・未勝利", "1勝": "1勝クラス", "2勝": "2勝クラス", "3勝": "3勝クラス", OP: "オープン" };
+  // what the race in the first tab belongs to
+  function trendKeys() {
+    const name = (race.title || "").split(" ")[0], cls = M.classOf(race.title, trends?.races);
+    return { named: trends?.races[name] ? name : "", course: `${race.venue}${race.surface}${race.dist}`, cls: cls + race.surface };
+  }
+  function renderTrend() {
+    if (!trends) { $("#trend").innerHTML = '<p class="empty">傾向のデータを読み込めませんでした。</p>'; return; }
+    const G = Object.fromEntries(Object.entries(trends.groups).filter(([, g]) => g.n >= 20)), now = { ...trendKeys(), ...picked };
+    const courses = Object.keys(G).filter(k => /^..[芝ダ]\d/.test(k)).sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
+    const classes = Object.keys(CLASS_NAMES).concat("G3", "G2", "G1").flatMap(c => [c + "芝", c + "ダ"]).filter(k => G[k]);
+    const opt = (list, v, label = x => x) => '<option value="">選んでください</option>' + list.map(x => `<option value="${esc(x)}"${x === v ? " selected" : ""}>${esc(label(x))}</option>`).join("");
+    const className = k => (CLASS_NAMES[k.slice(0, -1)] || k.slice(0, -1)) + "・" + (k.endsWith("ダ") ? "ダート" : "芝");
+    $("#selNamed").innerHTML = opt(Object.keys(trends.races).filter(n => trends.races[n].length >= 3).sort((a, b) => a.localeCompare(b, "ja")), now.named);
+    $("#selCourse").innerHTML = opt(courses, now.course); $("#selClass").innerHTML = opt(classes, now.cls, className);
+    $("#trend").innerHTML = (trends.races[now.named]?.length >= 3 ? namedCard(now.named) : "") + (G[now.course] ? groupCard(now.course, G[now.course], true) : "") + (G[now.cls] ? groupCard(className(now.cls), G[now.cls], false) : "")
+      || '<p class="empty">上から選ぶと、過去の傾向が出ます。</p>';
+  }
+  function namedCard(name) {
+    const L = trends.races[name], all = trends.groups.all, win5 = L.filter(r => r[4] && r[4][0] <= 5).length;
+    const usual = all.pop.slice(0, 5).reduce((s, c) => s + c[1], 0) / all.pop.reduce((s, c) => s + c[1], 0);
+    const bands = POPS.map(([l, a, b]) => { const at = p => L.filter(r => r[p] && r[p][0] > a && r[p][0] <= b).length; return `<tr><td>${l}</td><td>${at(4)}</td><td>${at(5)}</td><td>${at(6)}</td></tr>`; }).join("");
+    return `<div class="card"><h2>${esc(name)}　過去${L.length}回</h2>
+      <p style="margin:0 0 8px">1着が<b>1〜5番人気</b>だったのは <b>${L.length}回中${win5}回</b><br><span class="hint">全レースの平均では${pct(usual)}なので、${Math.abs(win5 / L.length - usual) < 0.2 ? "ほぼ平均どおりです。" : win5 / L.length > usual ? "平均より堅めです。" : "平均より荒れています。"}</span></p>
+      <table class="band"><thead><tr><th>人気</th><th>1着</th><th>2着</th><th>3着</th></tr></thead><tbody>${bands}</tbody></table>
+      <h3>年ごとの結果（人気 / 枠 / 年齢）</h3>
+      <table class="band"><thead><tr><th>年</th><th>1着</th><th>2着</th><th>3着</th></tr></thead><tbody>${L.map(r => `<tr><td>${r[0]}</td>${[4, 5, 6].map(p => `<td>${r[p] ? `<b>${r[p][0]}人</b> ${r[p][1]}枠 ${r[p][2]}歳` : "—"}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      <p class="hint">${new Set(L.map(r => r[2])).size > 1 ? "年によってコースや競馬場がちがいます。" : ""}10回ほどの数字なので、偏りの多くは偶然です。</p></div>`;
+  }
+  function groupCard(title, g, detail) {
+    const all = trends.groups.all, sum = (t, a, b) => t.slice(a, b).reduce((s, c) => s.map((v, i) => v + c[i]), [0, 0, 0]);
+    const line = (l, c, base) => {
+      const r = c[0] ? c[1] / c[0] : 0, usual = base[1] / base[0], se = Math.sqrt(usual * (1 - usual) / (c[0] || 1)), far = c[0] && Math.abs(r - usual) > 2.6 * se;
+      return `<tr><td>${l}</td><td>${c[0] ? pct(r, 1) : "—"}</td><td>${c[0] ? pct(c[2] / c[0]) : "—"}</td><td>${far ? (r > usual ? '<b class="hit">高い</b>' : '<b class="miss">低い</b>') : "並"}</td></tr>`;
+    };
+    const tab = (h, rows) => `<h3>${h}</h3><table class="band"><thead><tr><th></th><th>勝率</th><th>3着内</th><th>全体と比べて</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const own = t => sum(t, 0, t.length); // frames and styles are compared with this course's average horse
+    return `<div class="card"><h2>${esc(title)}　${g.n}レース</h2>
+      ${tab("人気", POPS.map(([l, a, b]) => line(l, sum(g.pop, a, b), sum(all.pop, a, b))).join(""))}
+      ${detail ? tab("枠", g.gate.map((c, i) => line(`${i + 1}枠`, c, own(g.gate))).join("")) + tab("脚質", STYLES.map((s, i) => line(s, g.style[i], own(g.style))).join("")) : ""}
+      <p class="hint">「高い・低い」は、偶然では起こりにくい差があるときだけ出ます。${detail ? "枠と脚質は、このコースの平均と比べています。" : ""}</p></div>`;
+  }
+
   // the app's own record over every JRA race, made by tools/collect.mjs on GitHub Actions
   async function loadReport() {
     const get = f => fetch(`data/${f}.json`, { cache: "no-cache" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    const [s, r] = await Promise.all([get("settings"), get("report")]);
-    tuned = s || {}; report = r;
-    renderResult(); renderReport();
+    const [s, r, t] = await Promise.all([get("settings"), get("report"), get("trends")]);
+    tuned = s || {}; report = r; trends = t;
+    renderResult(); renderReport(); renderTrend();
   }
   const NAMES = { tan: "単勝 ◎", fuku: "複勝 ◎", umaren: "馬連 6点", wide: "ワイド 6点", sanpuku: "三連複 6点", santan: "三連単 6点", fav: "（参考）1番人気の単勝" };
   let span = 0;
   function renderReport() {
     if (!report) { $("#report").innerHTML = '<div class="card"><h2>アプリの成績</h2><p class="hint">開催日の夜に、全レースの的中率と回収率を自動で計算してここに出します。</p></div>'; return; }
-    const all = [report.total, ...report.weeks, ...report.months], g = all[span] || all[0];
+    const all = [...(report.now ? [report.now] : []), report.total, ...report.weeks, ...report.months], g = all[span] || all[0];
     const rows = Object.entries(NAMES).map(([k, l]) => { const b = g.bets[k]; return `<tr><td>${l}</td><td>${pct(b.hit / b.races)}</td><td>${pct(b.ret / b.stake)}</td></tr>`; }).join("");
     const next = tuned.nextCheck ? Math.max(0, tuned.nextCheck - report.total.races) : 0;
     $("#report").innerHTML = `<div class="card"><h2>アプリの成績（JRA全レース）</h2>
@@ -250,16 +297,18 @@
     $$(".pane").forEach(p => p.classList.toggle("is-on", p.id === "tab-" + name));
     if (name === "history") renderHistory();
     if (name === "paddock") renderPaddock();
+    if (name === "trend") renderTrend();
     if (name === "help") loadWorkerCode();
     window.scrollTo(0, 0);
   }
   const all = () => { renderRace(); renderPaddock(); changed(); };
   // another race: keep nothing of the old horses, so one race's data can never be shown under another's name
-  function otherRace() { Object.assign(race, { id: null, goingSet: "", official: false, dist: "", horses: fresh().horses }); all(); }
+  function otherRace() { picked = {}; Object.assign(race, { id: null, title: raceList.find(r => r.venue === race.venue && r.no === race.raceNo)?.name || "", goingSet: "", official: false, dist: "", horses: fresh().horses }); all(); }
 
   document.addEventListener("change", e => {
     const t = e.target;
-    if (t.id === "selSpan") { span = +t.value; renderReport(); }
+    if (t.id === "selNamed" || t.id === "selCourse" || t.id === "selClass") { picked[{ selNamed: "named", selCourse: "course", selClass: "cls" }[t.id]] = t.value; renderTrend(); }
+    else if (t.id === "selSpan") { span = +t.value; renderReport(); }
     else if (t.id === "date" && t.value) { race.date = t.value; otherRace(); loadList(); }
     else if (t.id === "selVenue") { race.venue = t.value; otherRace(); loadWeather(); }
     else if (t.id === "selRace") { race.raceNo = +t.value; race.post = raceList.find(r => r.venue === race.venue && r.no === race.raceNo)?.post || ""; otherRace(); loadWeather(); }

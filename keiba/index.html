@@ -20,6 +20,7 @@
     <button class="tab is-on" data-tab="race" role="tab">レース</button>
     <button class="tab" data-tab="paddock" role="tab">パドック</button>
     <button class="tab" data-tab="predict" role="tab">予想</button>
+    <button class="tab" data-tab="trend" role="tab">傾向</button>
     <button class="tab" data-tab="history" role="tab">履歴</button>
     <button class="tab" data-tab="help" role="tab">使い方</button>
   </nav>
@@ -88,6 +89,17 @@
     </div>
   </section>
 
+  <section id="tab-trend" class="pane">
+    <div class="card">
+      <h2>過去の傾向</h2>
+      <label class="field-label">重賞（過去10年）<select id="selNamed"></select></label>
+      <label class="field-label">競馬場とコース（過去3年）<select id="selCourse"></select></label>
+      <label class="field-label">クラス（過去3年）<select id="selClass"></select></label>
+      <p class="hint">「レース」タブで選んだレースに合わせて、自動で選ばれます。</p>
+    </div>
+    <div id="trend"></div>
+  </section>
+
   <section id="tab-history" class="pane"><div id="report"></div><div id="stats"></div><div id="historyList"></div></section>
 
   <section id="tab-help" class="pane">
@@ -97,10 +109,13 @@
         <li><b>レース</b>：日付・競馬場・レースを選んで「取り込む」を押します。</li>
         <li><b>パドック</b>：映像を見ながら、各馬の歩様・気配・馬体・発汗を押して評価します。</li>
         <li><b>予想</b>：印・勝率・買い目を見ます。発走前にもう一度取り込むと、馬体重・オッズ・馬場が新しくなります。</li>
+        <li><b>傾向</b>：選んだレースの過去の傾向を見ます。重賞は過去10年、コースとクラスは約3年分です。</li>
         <li><b>履歴</b>：保存した予想に結果を入れると、的中率がたまります。</li>
       </ol>
       <h2>予想の中身</h2>
       <ul>
+        <li><b>人気</b>：単勝オッズの順位と、過去3年にその人気の馬が勝った割合。いちばん強く効きます</li>
+        <li><b>クラスの傾向</b>：未勝利・1勝クラス・G1など、クラスごとの堅さや荒れやすさ</li>
         <li><b>近走</b>：着順・頭数・レースの格（G1など）。新しいレースほど重く見ます。</li>
         <li><b>コース適性</b>：芝・ダートと距離（前後200m）が同じレースでの成績</li>
         <li><b>馬場適性</b>：今日が稍重・重・不良のとき、過去の道悪での成績</li>
@@ -110,9 +125,11 @@
         <li><b>斤量・馬体重</b>：斤量の差と、9kg以上の増減</li>
         <li><b>パドック</b>：自分でつけた評価</li>
       </ul>
-      <p>それぞれをどれだけ効かせるか（重み）は、最初は仮の値です。</p>
+      <p>それぞれをどれだけ効かせるか（重み）は、2025年からの約6,700レースで調整しました。調整に使っていない1,937レース（2026年6〜12月）で試すと、本命の単勝は<b>的中35.1%・回収率82%</b>でした。以前の計算は25.1%・79%、1番人気をそのまま買うと35.3%・82%です。</p>
+      <p>枠・脚質・騎手とコースの相性・性別と年齢・レースごとの人気の傾向も試しましたが、予想は良くならなかったため、計算には入れず「傾向」タブで見るだけにしています。</p>
+      <p>オッズがそろっていないときは、人気を使わない別の重みで計算します（的中24.5%・回収率75%）。調教とパドックは過去の評価がなく試せていないので、控えめな仮の重みです。</p>
       <h2>成績と精度の見直し</h2>
-      <p>開催日の夜に、JRAの全レースを予想して実際の結果と払戻で採点し、「履歴」タブに出します。300レースたまったら、そのあとは100レースごとに重みを計算し直します。計算に使っていないレースで試して、<b>はっきり良くなったときだけ</b>新しい重みに切り替えます。</p>
+      <p>開催日の夜に、JRAの全レースを予想して実際の結果と払戻で採点し、「履歴」タブに出します。300レースたまったら見直し、そのあとは100レースごとに重みを計算し直します。計算に使っていないレースで試して、<b>はっきり良くなったときだけ</b>新しい重みに切り替えます。</p>
       <p class="hint">馬券は約20〜27.5%引かれて払い戻されるので、見直しても回収率が100%を超えるとは限りません。</p>
       <h2>天気と馬場</h2>
       <p>天気は <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> から自動で入ります。馬場は、取り込んだときにJRAの発表があればそれを使い、なければ過去3日の雨量から推定します。</p>

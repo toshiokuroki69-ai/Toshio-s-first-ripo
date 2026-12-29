@@ -28,11 +28,18 @@ const draw = (n, mult) => Array.from({ length: n }, () => {
   });
   return { h };
 });
-{ const w = KEYS.map(k => M.WEIGHTS[k]), a = toSample(draw(1, [1, 1, 1, 1, 1, 1, 1])[0]), g = w.map(() => 0); loss(a, w, g);
+{ const w = KEYS.map(k => M.WEIGHTS[k]), a = toSample(draw(1, KEYS.map(() => 1))[0]), g = w.map(() => 0); loss(a, w, g);
   w.forEach((_, k) => { const p = [...w], q = [...w]; p[k] += 1e-5; q[k] -= 1e-5; assert(Math.abs((loss(a, p) - loss(a, q)) / 2e-5 - g[k]) < 1e-5, "gradient"); }); }
 assert.strictEqual(tune(draw(299, KEYS.map(() => 1)), {}).weights, undefined);
-const t = tune(draw(500, [0.3, 1, 1, 3, 1, 1, 1]), {});
+const t = tune(draw(500, KEYS.map(k => ({ ability: 0.3, jockey: 3 }[k] ?? 1))), {});
 assert.strictEqual(t.version, 1); assert(t.weights.ability < M.WEIGHTS.ability * 0.7 && t.weights.jockey > M.WEIGHTS.jockey * 1.7, JSON.stringify(t.weights)); assert.strictEqual(t.nextCheck, 600);
 let wrong = 0; for (let i = 0; i < 20; i++) if (tune(draw(300, KEYS.map(() => 1)), {}).version) wrong++;
 assert(wrong <= 3, `changed good weights ${wrong} times in 20`);
+{ // a refit starts from the weights in use and leaves the rest of the settings alone
+  const s0 = { version: 1, nextCheck: 300, history: { popWin: [1] }, noOdds: { ability: 3 }, weights: { ...M.WEIGHTS, training: 0.08 } };
+  const s1 = tune(draw(500, KEYS.map(k => ({ ability: 0.3, jockey: 3 }[k] ?? 1))), s0);
+  assert.strictEqual(s1.version, 2); assert.strictEqual(s1.weights.training, 0.08); assert.deepStrictEqual(s1.history, s0.history); assert.deepStrictEqual(s1.noOdds, s0.noOdds);
+  const r = makeReport([{ date: "20261227", races: [s, { ...s, version: 1 }] }], "x", 1);
+  assert.strictEqual(r.now.races, 1); assert.strictEqual(r.total.races, 2);
+}
 console.log("ok, needless changes:", wrong, "/ 20");

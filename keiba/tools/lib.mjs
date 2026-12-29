@@ -3,7 +3,7 @@ import { createRequire } from "module";
 const M = createRequire(import.meta.url)("../model.js");
 
 // Only these are refitted. Training grades and paddock ratings are not in the stored races.
-export const KEYS = ["ability", "fit", "going", "jockey", "burden", "body", "pace"];
+export const KEYS = ["ability", "fit", "going", "jockey", "burden", "body", "pace", "market", "cls"];
 export const BETS = ["tan", "fuku", "umaren", "wide", "sanpuku", "santan"];
 export const POINTS = 6;
 
@@ -23,8 +23,8 @@ export function parseResult(html) {
 }
 
 // One finished race → the numbers that are kept. No names: only what the model computed, the odds and the places.
-export function scoreRace(race, result, fitted) {
-  const r = M.predict({ ...race, going: result.going || race.going || "良" }, {}, fitted);
+export function scoreRace(race, result, settings = {}) {
+  const r = M.predict({ ...race, going: result.going || race.going || "良" }, {}, settings);
   if (!r || !Object.values(result.place).includes(1) || !Object.keys(result.pay.tan).length) return null;
   const buys = { tan: [String(r.rows[0].no)], fuku: [String(r.rows[0].no)] };
   for (const b of BETS.slice(2)) buys[b] = r.bets[b].slice(0, POINTS).map(x => x.c);
@@ -49,13 +49,15 @@ export function total(label, races) {
 }
 
 // days: [{ date: "20261227", races }] oldest first
-export function makeReport(days, updated) {
+// version: the weights in use. Races predicted with them are also totalled on their own.
+export function makeReport(days, updated, version = 0) {
   const group = keyOf => { const g = new Map(); for (const d of days) { const k = keyOf(d.date); g.set(k, [...(g.get(k) || []), ...d.races]); } return [...g].reverse(); };
   const iso = d => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`;
   const monday = d => { const t = new Date(iso(d) + "T00:00Z"); t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 6) % 7); return t.toISOString().slice(0, 10); };
   const md = s => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
+  const all = days.flatMap(d => d.races), now = all.filter(r => (r.version || 0) === version);
   return {
-    updated, total: total("これまで全部", days.flatMap(d => d.races)),
+    updated, total: total("これまで全部", all), ...(now.length && now.length < all.length ? { now: total("今の計算方法になってから", now) } : {}),
     weeks: group(monday).slice(0, 12).map(([k, r]) => total(`${md(k)}の週`, r)),
     months: group(d => d.slice(0, 6)).slice(0, 12).map(([k, r]) => total(`${k.slice(0, 4)}年${+k.slice(4)}月`, r)),
   };
@@ -86,10 +88,11 @@ export function loss(s, w, grad) {
   }
   return L;
 }
-const HAND = KEYS.map(k => M.WEIGHTS[k]);
-// Pulled toward the hand-set weights, so a few races cannot swing it far. Kept between 0 and 4 times the hand-set value.
-export function fit(samples, pull = 15) {
-  const z = HAND.map(() => 1), m = z.map(() => 0), v = z.map(() => 0); // z: multiple of the hand-set weight
+const current = s => KEYS.map(k => s?.weights?.[k] ?? M.WEIGHTS[k]);
+// Pulled toward the weights in use (themselves fitted on thousands of races), so a few races cannot swing it far.
+// Each weight stays between 0 and 4 times its present value.
+export function fit(samples, HAND, pull = 40) {
+  const z = HAND.map(() => 1), m = z.map(() => 0), v = z.map(() => 0); // z: multiple of the present weight
   for (let t = 1; t <= 400; t++) {
     const w = z.map((x, k) => x * HAND[k]), g = w.map(() => 0);
     for (const s of samples) loss(s, w, g);
@@ -104,14 +107,14 @@ export function fit(samples, pull = 15) {
 export const FIRST = 300, EVERY = 100;
 // races oldest first. Fits on the older 70%, compares with the weights in use on the newest 30%.
 export function tune(races, settings) {
-  if (races.length < (settings.nextCheck ?? FIRST)) return { ...settings, nextCheck: settings.nextCheck ?? FIRST, note: settings.note || `重みは仮の値です。${FIRST}レースたまったら最初の見直しをします。` };
+  if (races.length < (settings.nextCheck ?? FIRST)) return { ...settings, nextCheck: settings.nextCheck ?? FIRST, note: settings.note || "" };
   const samples = races.map(toSample), cut = Math.floor(samples.length * 0.7);
-  const now = KEYS.map(k => settings.weights?.[k] ?? M.WEIGHTS[k]), tried = fit(samples.slice(0, cut));
+  const now = current(settings), tried = fit(samples.slice(0, cut), now);
   const gain = samples.slice(cut).map(s => loss(s, now) - loss(s, tried)), avg = gain.reduce((a, b) => a + b, 0) / gain.length;
   const se = Math.sqrt(gain.reduce((a, b) => a + (b - avg) ** 2, 0) / (gain.length - 1) / gain.length);
   const better = avg > 1.64 * se, base = { ...settings, nextCheck: races.length + EVERY };
   if (!better) return { ...base, note: `${races.length}レースで見直しましたが、はっきり良くならなかったため、重みは変えていません。` };
-  const w = fit(samples);
-  return { ...base, version: (settings.version || 0) + 1, races: races.length, weights: Object.fromEntries(KEYS.map((k, i) => [k, +w[i].toFixed(4)])),
+  const w = fit(samples, now);
+  return { ...base, version: (settings.version || 0) + 1, weights: { ...settings.weights, ...Object.fromEntries(KEYS.map((k, i) => [k, +w[i].toFixed(4)])) },
     note: `${races.length}レースで重みを見直し、計算に使っていない${gain.length}レースで良くなったため、新しい重みに切り替えました。` };
 }
