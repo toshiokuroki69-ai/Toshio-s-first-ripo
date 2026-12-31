@@ -39,13 +39,24 @@ export function scoreRace(race, result, settings = {}) {
   return { n: r.n, bets, h: r.rows.map(x => [x.no, ...KEYS.map(k => round(x.raw[k])), x.odds, result.place[x.no] ?? 0]) };
 }
 
+// 複勝の狙い目, chosen from the odds saved minutes before the race (collect_odds.mjs) and paid at the real payouts:
+// [all picks, the strong ones], each [picks, hits, returned yen]. A horse scratched after that is refunded, so it is left out.
+export function scoreValue(saved, race, result) {
+  const all = M.placeValue(saved.o.map(([no, odds, fmin, fmax]) => ({ no, odds, fmin, fmax })), saved.paid);
+  if (!all || !Object.keys(result.pay.fuku).length) return null;
+  const out = new Set(race.horses.filter(h => h.out).map(h => h.no)), picks = all.filter(x => x.pick && !out.has(x.no));
+  return [picks, picks.filter(x => x.strong)].map(L => { const pay = L.map(x => result.pay.fuku[x.no] || 0); return [L.length, pay.filter(x => x).length, pay.reduce((a, b) => a + b, 0)]; });
+}
+
 export function total(label, races) {
   const bets = {};
   for (const b of [...BETS, "fav"]) {
     const sold = races.filter(r => r.bets[b]);
     bets[b] = { races: sold.length || 1, hit: sold.filter(r => r.bets[b][1] > 0).length, stake: sold.reduce((s, r) => s + r.bets[b][0], 0) || 1, ret: sold.reduce((s, r) => s + r.bets[b][1], 0) };
   }
-  return { label, races: races.length, bets };
+  const seen = races.filter(r => r.value);
+  const value = [0, 1].map(i => { const sum = k => seen.reduce((s, r) => s + r.value[i][k], 0); return { seen: seen.length, picks: sum(0), hits: sum(1), ret: sum(2) }; });
+  return { label, races: races.length, bets, ...(seen.length ? { value } : {}) };
 }
 
 // days: [{ date: "20261227", races }] oldest first

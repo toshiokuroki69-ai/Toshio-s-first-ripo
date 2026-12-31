@@ -1,5 +1,5 @@
 // Caches the app shell so it opens offline after the first visit.
-const CACHE = "keiba-v5";
+const CACHE = "keiba-v6";
 const FILES = ["./", "index.html", "../kyotei/app.css", "app.css", "app.js", "model.js", "data/settings.json", "data/trends.json", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {

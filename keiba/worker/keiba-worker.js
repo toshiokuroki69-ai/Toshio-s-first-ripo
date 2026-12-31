@@ -1,9 +1,9 @@
 // パドックナビ — 出走馬・当日情報の取り込み用 Cloudflare Worker（自分専用）
 // アプリのボタンが押されたときだけ、JRA公式サイトと、netkeibaの調教評価のページを読みます。
 // 私的利用のためのものです。データは保存も再配布もしません。サーバーのアドレスは人に教えないでください。
-// version 2（調教評価と、展開予想のための通過順位を追加）
+// version 3（複勝オッズを追加）
 //   ?type=races&date=YYYYMMDD → その日のレース一覧
-//   ?type=race&id=..          → 出走馬・騎手（勝率）・斤量・馬体重・単勝・近4走・調教評価と、発表された馬場
+//   ?type=race&id=..          → 出走馬・騎手（勝率）・斤量・馬体重・単勝・複勝・近4走・調教評価と、発表された馬場
 // 自分以外の公開サイトから使われないよう、決まったアプリからの呼び出しにしか答えません。
 
 const APP_ORIGINS = ["https://toshiokuroki69-ai.github.io"];
@@ -53,10 +53,16 @@ async function races(date) {
 }
 
 async function race(id) {
-  const [html, rates, grades] = await Promise.all([page("accessD.html", id, 30), winRates().catch(() => ({})), training(id).catch(() => ({}))]);
+  const [html, rates, grades, odds] = await Promise.all([page("accessD.html", id, 30), winRates().catch(() => ({})), training(id).catch(() => ({})),
+    page("accessO.html", oddsName(id), 30).then(parseOdds).catch(() => ({ horses: {} }))]);
   const r = parseRace(html);
   if (!r.horses.length) throw new Known("出馬表がまだ出ていないか、ページの形が変わりました");
-  for (const h of r.horses) { h.jwin = rates[h.jid] ?? ""; h.training = grades[h.no] ?? ""; delete h.jid; }
+  r.fuku = { at: odds.at || "", paid: odds.paid || "" }; // tells the app that this version reads the 複勝 odds
+  for (const h of r.horses) {
+    const o = odds.horses[h.no];
+    if (o) Object.assign(h, { odds: o[0], fmin: o[1], fmax: o[2] }); // both kinds of odds from the same moment
+    h.jwin = rates[h.jid] ?? ""; h.training = grades[h.no] ?? ""; delete h.jid;
+  }
   return r;
 }
 
@@ -95,6 +101,23 @@ export function parseList(html) {
     return { id, venue: code[id.slice(9, 11)] || venue[0] || "", no: +id.slice(19, 21), post: time(pick(row, /<td class="time">([\s\S]*?)<\/td>/)),
       name: pick(row, /<td class="race_name">([\s\S]*?)<\/td>/) };
   }).filter(Boolean);
+}
+
+// The odds page of a race. JRA ends every page name with a check number (hex, mod 256); it differs from the race page's
+// by a fixed amount, so the odds page needs no extra list page. S3 is the page for race day, 10 the one for later days.
+export function oddsName(id) {
+  const later = id.startsWith("pw01dde10"), check = (parseInt(id.slice(-2), 16) + (later ? 0xfe : 0xa3)) % 256;
+  return `pw151ou${later ? "10" : "S3"}${id.slice(9, 29)}Z/${check.toString(16).toUpperCase().padStart(2, "0")}`;
+}
+// 単勝・複勝 odds: { at: when, final, paid: places paid, horses: { no: [単勝, 複勝 low, 複勝 high] } }. Horses without odds are left out.
+export function parseOdds(html) {
+  const horses = {}, value = (row, re) => parseFloat(pick(row, re).replace(/,/g, ""));
+  for (const row of html.split('<td class="num">').slice(1)) {
+    const o = [value(row, /<td class="odds_tan">([\s\S]*?)<\/td>/), value(row, /<span class="min">([\s\S]*?)<\/span>/), value(row, /<span class="max">([\s\S]*?)<\/span>/)];
+    if (parseInt(row, 10) > 0 && o.every(x => x > 0)) horses[parseInt(row, 10)] = o;
+  }
+  const at = pick(html, /<div class="refresh_line">\s*<div class="cell time">([\s\S]*?)<\/div>/);
+  return { at, final: /最終|確定/.test(at), paid: +(html.match(/複勝（(\d)着払い）/)?.[1] || 0), horses };
 }
 
 export function parseRates(html) {

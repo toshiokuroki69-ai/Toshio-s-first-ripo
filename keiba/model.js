@@ -11,6 +11,8 @@
   const JOCKEY_AVG = 7;          // average win rate, %
   const TAN_RETURN = 0.8;        // 単勝 pays back 80% of the pool
   const MIX = 0.2;               // how far the 単勝 chance moves from the odds toward this model
+  // 複勝の狙い目: horses whose 複勝 odds are high for their 単勝 odds. Fitted on the final odds of 6,677 races (2025-2026).
+  const VALUE = { slope: 0.955, longshot: 0.432, from: 3.5, min: 0.9, strong: 1, maxOdds: 20, warnOdds: 100 };
   const PADDOCK = [["walk", "歩様"], ["mood", "気配"], ["shape", "馬体"], ["sweat", "発汗"]];
 
   // latitude / longitude of the ten JRA courses
@@ -122,6 +124,21 @@
     return tri;
   }
 
+  // horses: [{ no, odds, fmin, fmax }] still running → every horse with its chance of a paid place and what 100 yen (as 1)
+  // on 複勝 returns on average, best first. Uses only the odds, not this app's prediction. null unless all odds are known.
+  function placeValue(horses, paidPlaces) {
+    const H = horses.map(h => ({ no: h.no, odds: num(h.odds), lo: num(h.fmin), hi: num(h.fmax) }));
+    if (H.length < 5 || H.some(h => !(h.odds > 0 && h.lo > 0 && h.hi > 0))) return null;
+    const paid = paidPlaces || (H.length >= 8 ? 3 : 2), Q = H.reduce((s, h) => s + 1 / h.odds, 0);
+    const u = H.map(h => { const l = Math.log(1 / h.odds / Q); return Math.exp(VALUE.slope * l + VALUE.longshot * Math.min(0, l + VALUE.from)); });
+    const S = u.reduce((s, x) => s + x, 0), place = H.map(() => 0);
+    for (const [i, j, k, p] of finishing(u.map(x => x / S))) { place[i] += p; place[j] += p; if (paid === 3) place[k] += p; }
+    return H.map((h, i) => {
+      const ev = place[i] * (h.lo * 0.75 + h.hi * 0.25); // the payout is usually near the low end
+      return { ...h, place: place[i], ev, pick: h.odds < VALUE.maxOdds && ev >= VALUE.min, strong: h.odds < VALUE.maxOdds && ev >= VALUE.strong };
+    }).sort((a, b) => b.ev - a.ev);
+  }
+
   // user: multipliers for the parts the user can emphasise, 1 = standard
   // settings: data/settings.json (weights: with odds, noOdds: without)
   function predict(race, user = {}, settings = {}) {
@@ -217,7 +234,7 @@
     return no <= firstTriple * 2 ? Math.ceil(no / 2) : firstTriple + Math.ceil((no - firstTriple * 2) / 3);
   }
 
-  const api = { classOf, popBand, rawFeatures, runningStyle, paceOf, WEIGHTS, SECOND, THIRD, LABELS, GOINGS, VENUES, PADDOCK, num, parsePast, predict, estimateGoing, readWeather, youtubeId, parseTable, gate };
+  const api = { VALUE, placeValue, classOf, popBand, rawFeatures, runningStyle, paceOf, WEIGHTS, SECOND, THIRD, LABELS, GOINGS, VENUES, PADDOCK, num, parsePast, predict, estimateGoing, readWeather, youtubeId, parseTable, gate };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KeibaModel = api;
 })(typeof window !== "undefined" ? window : globalThis);

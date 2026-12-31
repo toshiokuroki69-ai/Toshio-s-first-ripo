@@ -8,7 +8,7 @@ import { fileURLToPath } from "url";
 import { parseList, parseRace, parseRates } from "../worker/keiba-worker.js";
 import { parseResults } from "./results.mjs";
 import { addRace } from "./trends.mjs";
-import { parseResult, scoreRace, makeReport, tune } from "./lib.mjs";
+import { parseResult, scoreRace, scoreValue, makeReport, tune } from "./lib.mjs";
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), "../data"), DAYS = path.join(DATA, "results");
 const arg = process.argv.indexOf("--wait"), WAIT = (arg > 0 ? +process.argv[arg + 1] : 2) * 1000;
@@ -34,7 +34,7 @@ const top = await page("accessD.html", "pw01dli00/F3");
 const meetings = uniq(top, /pw01drl\d+\/[0-9A-F]{2}/g);
 if (!meetings.length) console.log("no meetings listed");
 for (const meeting of meetings) {
-  const date = meeting.split("/")[0].slice(-8), file = path.join(DAYS, date + ".json"), day = read(file, { date, races: [] });
+  const date = meeting.split("/")[0].slice(-8), file = path.join(DAYS, date + ".json"), day = read(file, { date, races: [] }), before = read(path.join(DATA, "odds", date + ".json"), { races: {} }).races;
   const list = await page("accessD.html", meeting);
   const results = Object.fromEntries(uniq(list, /pw01sde\d{22}\/[0-9A-F]{2}/g).map(c => [c.slice(9, 21), c]));
   for (const r of parseList(list)) {
@@ -50,9 +50,9 @@ for (const meeting of meetings) {
       for (const h of race.horses) h.jwin = rates[h.jid] ?? "";
       const html = await page("accessS.html", results[key]), past = parseResults(html)[0];
       race.cls = past?.cls;
-      const s = scoreRace(race, parseResult(html), settings);
+      const result = parseResult(html), s = scoreRace(race, result, settings), value = before[key] && scoreValue(before[key], race, result);
       if (!s) { console.log("skipped", key); continue; }
-      day.races.push({ id: key, surface: race.surface, dist: race.dist, version: settings.version || 0, ...s });
+      day.races.push({ id: key, surface: race.surface, dist: race.dist, version: settings.version || 0, ...s, ...(value ? { value } : {}) });
       added++;
       if (trends && past && date > trends.built) {
         for (const h of past.horses) h.past = race.horses.find(x => x.no === h.no)?.past || "";
