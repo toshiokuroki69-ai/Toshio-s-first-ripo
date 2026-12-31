@@ -6,6 +6,7 @@ on:
     # delayed a run. Races already collected are not read again.
     - cron: "43 10 * * 6,0,1"    # JST 19:43 Sat, Sun, Mon
     - cron: "17 21 * * 6,0,1"    # JST 06:17 Sun, Mon, Tue
+    - cron: "43 10 4-7 1 *"      # JST 19:43 on 4-7 January, when the first meetings can fall on a weekday
   workflow_dispatch:
 
 permissions:
@@ -30,6 +31,7 @@ jobs:
 
       - run: node keiba/tools/test-report.mjs
       - run: node keiba/tools/test-history.mjs
+      - run: node keiba/tools/test-odds.mjs
 
       - name: Collect and score
         run: node keiba/tools/collect.mjs --wait 2

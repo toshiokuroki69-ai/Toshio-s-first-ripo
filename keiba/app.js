@@ -122,6 +122,7 @@
       picked = {};
       const same = race.id === r.id, old = race.horses;
       race = { date: race.date, venue: r.venue, raceNo: r.no, id: r.id, title: r.name || "", goingSet: j.race.going || (same ? race.goingSet : ""), official: !!j.race.going,
+        fuku: j.race.fuku || null,
         surface: j.race.surface, dist: j.race.dist, post: j.race.post || r.post,
         // reloading the same race keeps what the user rated
         horses: j.race.horses.map(h => { const o = same && old.find(x => x.no === h.no); return { ...h, paddock: o?.paddock || {}, training: o?.trainingSet || !h.training ? o?.training || "" : h.training, trainingSet: !!o?.trainingSet }; }) };
@@ -162,12 +163,29 @@
         <table class="picks rank"><thead><tr><th>馬</th><th>勝率</th><th>${r.paid}着内</th><th>単勝</th><th>期待値</th></tr></thead><tbody>${rows}</tbody></table>
         <p class="hint">${r.usedOdds ? "人気（オッズ）を含めて計算しています。" : "<b>全馬のオッズがそろっていないため、人気を入れずに計算しています。当たりにくいので、オッズが出てから取り込み直してください。</b>"}過去の検証では、人気より高く評価した馬を買っても回収率は上がりませんでした。期待値が1を超えていても、買いの目安にはしないでください。</p>
         ${missing.length ? `<p class="hint">未入力があります（平均として計算）：${missing.join("、")}</p>` : ""}</div>
+      ${valueCard()}
       <div class="card"><h2>買い目</h2>
         <div class="points">${chips(Object.entries(BETS), pref.bet, "bet")}</div>
         <div class="points">${chips([1, 3, 6, 10, 15].map(n => [n, n + "点"]), pref.points, "points")}</div>
         <table class="picks"><thead><tr><th>${BETS[pref.bet]}</th><th>確率</th></tr></thead><tbody>${picks.map(x => `<tr><td>${combo(x.c)}</td><td>${pct(x.p, 1)}</td></tr>`).join("")}</tbody></table>
         ${pref.bet === "wide" ? "" : `<p class="hint">どれかが当たる確率は合わせて ${pct(sum)}（この計算での見込み）</p>`}</div>
       <button id="btnSave" class="primary" type="button" style="margin-bottom:12px">この予想を履歴に保存</button>`;
+  }
+  // 複勝の狙い目 (on trial): chosen from JRA's odds only, see placeValue in model.js
+  function valueCard() {
+    const V = M.VALUE, H = race.horses.filter(h => !h.out), all = M.placeValue(H, race.fuku?.paid);
+    const long = H.filter(h => M.num(h.odds) >= V.warnOdds).map(h => box(h.no)).join(" ");
+    const warn = long ? `<p class="hint">単勝${V.warnOdds}倍以上：${long}<br>過去の回収率は単勝も複勝も40〜50%台でした。買わないほうが無難です。</p>` : "";
+    const card = body => `<div class="card value"><h2>複勝の狙い目 <small>試験中</small></h2>${body}${warn}</div>`;
+    if (!all) return card(`<p class="hint">${!race.id ? "「レース」タブでレースを取り込むと出ます（見本や手入力では出ません）。"
+      : !race.fuku ? "サーバーのプログラムが古いため、複勝オッズを取り込めません。「使い方」タブからコピーして貼り直し、もう一度取り込んでください。"
+      : "複勝オッズがまだそろっていません。発売が始まってから、もう一度取り込んでください。"}</p>`);
+    const picks = all.filter(x => x.pick), name = no => H.find(h => h.no === no)?.name;
+    return card((picks.length ? `<table class="picks rank"><thead><tr><th>馬</th><th>複勝</th><th>${race.fuku?.paid || (H.length >= 8 ? 3 : 2)}着内</th><th>見込み</th></tr></thead><tbody>${picks.map(x =>
+        `<tr><td>${box(x.no)} ${esc(name(x.no))}${x.strong ? ' <b class="hit">特に割安</b>' : ""}</td><td>${x.lo.toFixed(1)}〜${x.hi.toFixed(1)}</td><td>${pct(x.place)}</td><td>${Math.round(x.ev * 100)}円</td></tr>`).join("")}</tbody></table>`
+      : '<p style="margin:0 0 8px"><b>見送り</b>：割安な馬はいません。</p>')
+      + `<p class="hint">${race.fuku?.at ? `オッズ：${esc(race.fuku.at)}。` : ""}オッズは動くので、<b>発走の5分ほど前に取り込み直して</b>確かめてください。</p>
+      <p class="hint">単勝オッズのわりに複勝オッズが高い馬です（単勝${V.maxOdds}倍未満）。「見込み」は100円買ったとき平均で戻る額で、${Math.round(V.min * 100)}円以上を出しています。上の予想の印とは別の計算です。過去の検証では回収率約97%（全部買うと81%）で、<b>100%を超えるとは確認できていません</b>。</p>`);
   }
   function renderSliders() {
     $("#sliders").innerHTML = Object.entries(SLIDERS).map(([k, l]) => `<label class="slider"><span>${l}<b>${pref.user[k] ?? 1}倍</b></span>
@@ -244,6 +262,10 @@
       <select id="selSpan" aria-label="期間">${all.map((x, i) => `<option value="${i}"${x === g ? " selected" : ""}>${esc(x.label)}（${x.races}レース）</option>`).join("")}</select>
       <table class="band" style="margin-top:8px"><thead><tr><th>買い方</th><th>的中率</th><th>回収率</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="hint">すべてのレースを同じ買い方で買った場合の、実際の払戻での計算です。調教とパドックの評価は入っていません。騎手の勝率には当日の結果がわずかに含まれます。${g.races < 300 ? "レースが少ないうちは、回収率は偶然で大きく動きます。" : ""}</p>
+      <h3>複勝の狙い目（試験中）</h3>
+      ${g.value?.[0].picks ? `<table class="band"><thead><tr><th>選び方</th><th>買った馬</th><th>的中率</th><th>回収率</th></tr></thead><tbody>${g.value.map((v, i) => `<tr><td>${["割安な馬すべて", "特に割安な馬だけ"][i]}</td><td>${v.picks}頭</td><td>${v.picks ? pct(v.hits / v.picks) : "—"}</td><td>${v.picks ? pct(v.ret / v.picks / 100) : "—"}</td></tr>`).join("")}</tbody></table>
+      <p class="hint">発走の数分前のオッズで選び、実際の払戻で計算しています（記録できた${g.value[0].seen}レース）。${g.value[0].picks < 1000 ? "1,000頭くらいたまるまでは、回収率は偶然で大きく動きます。" : ""}</p>`
+        : '<p class="hint">次の開催日から、発走の数分前のオッズで自動で選び、的中率と回収率をここに出します。</p>'}
       <h3>精度の見直し</h3><p class="hint">${esc(tuned.note || "")}${next ? ` 次の見直しまで、あと${next}レース。` : ""}</p>
       <p class="hint">更新 ${esc(report.updated)}</p></div>`;
   }

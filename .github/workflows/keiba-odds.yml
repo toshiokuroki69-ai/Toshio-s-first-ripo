@@ -1,0 +1,52 @@
+name: 競馬 発走前オッズ
+
+on:
+  schedule:
+    # Each run waits through the day and reads one page a few minutes before each race. GitHub can start scheduled
+    # runs hours late, so there are several; a run that finds nothing left to do ends at once.
+    # Every day, because meetings around New Year also fall on weekdays; other days cost one page.
+    - cron: "37 23 * * *"   # JST 08:37
+    - cron: "37 1 * * *"    # JST 10:37
+    - cron: "37 3 * * *"    # JST 12:37
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keiba-odds
+  cancel-in-progress: false
+
+jobs:
+  odds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # a run can wait hours for the one before it, so start from the branch as it is now
+          ref: ${{ github.event.repository.default_branch || github.ref_name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Save odds before each race
+        run: node keiba/tools/collect_odds.mjs --hours 5.5
+
+      - name: Commit
+        if: always()   # keep what was saved even if the step above was cut short
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          if [ -d keiba/data/odds ]; then git add keiba/data/odds; fi
+          if git diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git commit -m "Save keiba odds"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 10
+          done
+          exit 1
